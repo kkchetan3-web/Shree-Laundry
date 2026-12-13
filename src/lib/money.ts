@@ -25,22 +25,19 @@ export function parseRupees(input: string): number {
 }
 
 // Format paise as Indian currency, e.g. 8000 -> "₹80.00", 123456 -> "₹1,234.56"
-export function formatINR(paise: number): string {
-  const rupees = paise / 100;
-  return (
-    '₹' +
-    rupees.toLocaleString('en-IN', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    })
-  );
+function formatPaiseExact(paise: number): string {
+  if (!Number.isSafeInteger(paise)) return '0.00';
+  const absolute = Math.abs(paise);
+  const rupees = Math.floor(absolute / 100).toLocaleString('en-IN');
+  const cents = String(absolute % 100).padStart(2, '0');
+  return `${paise < 0 ? '-' : ''}${rupees}.${cents}`;
 }
 
-// Compact form for tight spaces, e.g. "₹1,234.56" still, but no symbol option.
+export function formatINR(paise: number): string {
+  return `₹${formatPaiseExact(paise)}`;
+}
+
+// Compact form for tight spaces, without the currency symbol.
 export function formatINRPlain(paise: number): string {
-  const rupees = paise / 100;
-  return rupees.toLocaleString('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  return formatPaiseExact(paise);
 }

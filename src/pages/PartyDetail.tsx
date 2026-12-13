@@ -7,6 +7,7 @@ import { Button, Card, Stepper, EmptyState, Spinner } from '../components/ui';
 import { formatINR } from '../lib/money';
 import { formatIST } from '../lib/time';
 import { normalizeQuantity } from '../lib/quantity';
+import FinancialSummary from '../components/FinancialSummary';
 
 export default function PartyDetail() {
   const { id } = useParams();
@@ -85,6 +86,8 @@ export default function PartyDetail() {
           {party.contactPerson ? ' · ' + party.contactPerson : ''}
         </p>
       </div>
+
+      <FinancialSummary partyId={partyId} />
 
       <div className="totals-bar">
         <div className="totals-cell">

@@ -10,7 +10,8 @@ import type {
   InvoiceTemplate,
   OwnerSettings,
   MonthlyBill,
-  MonthlyBillItem
+  MonthlyBillItem,
+  InvoicePayment
 } from './types';
 
 export class ShreeDB extends Dexie {
@@ -25,9 +26,10 @@ export class ShreeDB extends Dexie {
   settings!: Table<OwnerSettings, string>;
   monthlyBills!: Table<MonthlyBill, number>;
   monthlyBillItems!: Table<MonthlyBillItem, number>;
+  payments!: Table<InvoicePayment, number>;
 
-  constructor() {
-    super('shree-laundry');
+  constructor(databaseName = 'shree-laundry') {
+    super(databaseName);
     this.version(1).stores({
       business: 'id',
       parties: '++id, type, status, name',
@@ -58,6 +60,20 @@ export class ShreeDB extends Dexie {
           item.catalog = 'resort';
         });
       });
+    this.version(3).stores({
+      business: 'id',
+      parties: '++id, type, status, name',
+      items: '++id, catalog, rowNumber, sequence, active',
+      partyItems: '++id, partyId, itemId, [partyId+itemId]',
+      rates: '++id, partyId, itemId, [partyId+itemId]',
+      invoices: '++id, invoiceNumber, partyId, status, invoiceTime',
+      invoiceItems: '++id, invoiceId, itemId',
+      templates: 'id',
+      settings: 'id',
+      monthlyBills: '++id, partyId, month, createdAt',
+      monthlyBillItems: '++id, billId, itemId',
+      payments: '++id, &requestId, invoiceId, receivedDate'
+    });
   }
 }
 

@@ -80,6 +80,19 @@ export interface InvoiceItem {
   rowNumber?: number; // fixed printed row on the physical cash memo
 }
 
+// A payment is a recorded receipt. A reversal is retained as metadata for audit,
+// and the unique requestId prevents duplicate receipts without blocking legitimate instalments.
+export interface InvoicePayment {
+  id?: number;
+  invoiceId: number;
+  requestId: string;
+  amount: number; // paise
+  receivedDate: string; // YYYY-MM-DD in Asia/Kolkata
+  createdAt: number;
+  checklistEntry?: boolean; // Set only for full-balance receipts created by the paid checklist; older receipts omit it.
+  reversedAt?: number; // Reversal timestamp; retained for audit but excluded from all financial totals.
+}
+
 export interface MonthlyBill {
   id?: number;
   partyId: number;

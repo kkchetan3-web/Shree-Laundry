@@ -1,5 +1,6 @@
 import { db } from '../db/database';
-import type { BillingRow, InvoiceItem, Party, PartyType } from '../db/types';
+import type { BillingRow, InvoiceItem, InvoicePayment, Party, PartyType } from '../db/types';
+import { currentISTDateKey, isValidDateKey } from './financeDates';
 import { verifyPin } from './security';
 
 // Returns active items with the party's applicability and rate configuration.
@@ -209,6 +210,95 @@ export async function createInvoice(params: {
   });
 }
 
+export class InvalidPaymentError extends Error {
+  constructor(message = 'INVALID_PAYMENT') {
+    super(message);
+    this.name = 'InvalidPaymentError';
+  }
+}
+
+/** Record a partial/full receipt without editing the immutable invoice snapshot. */
+export async function recordInvoicePayment(params: {
+  invoiceId: number;
+  amount: number;
+  receivedDate?: string;
+  requestId: string;
+}): Promise<InvoicePayment> {
+  const receivedDate = params.receivedDate ?? currentISTDateKey();
+  if (
+    !Number.isSafeInteger(params.invoiceId) || params.invoiceId <= 0 ||
+    !Number.isSafeInteger(params.amount) || params.amount <= 0 ||
+    typeof params.requestId !== 'string' || params.requestId.trim().length < 8 || params.requestId.length > 100 ||
+    !isValidDateKey(receivedDate) || receivedDate > currentISTDateKey()
+  ) throw new InvalidPaymentError();
+
+  return db.transaction('rw', db.invoices, db.payments, async () => {
+    const prior = await db.payments.where('requestId').equals(params.requestId).first();
+    if (prior) {
+      if (prior.invoiceId !== params.invoiceId || prior.amount !== params.amount || prior.receivedDate !== receivedDate) {
+        throw new InvalidPaymentError('PAYMENT_REQUEST_CONFLICT');
+      }
+      return prior;
+    }
+    const invoice = await db.invoices.get(params.invoiceId);
+    if (!invoice) throw new InvalidPaymentError('INVOICE_NOT_FOUND');
+    if (invoice.status !== 'confirmed') throw new InvalidPaymentError('CANCELLED_INVOICE');
+    const existing = (await db.payments.where('invoiceId').equals(invoice.id!).toArray()).filter((payment) => payment.reversedAt == null);
+    const totalPaid = existing.reduce((sum, payment) => sum + payment.amount, 0);
+    if (params.amount > invoice.grandTotal - totalPaid) throw new InvalidPaymentError('PAYMENT_EXCEEDS_BALANCE');
+    const payment: InvoicePayment = {
+      invoiceId: invoice.id!,
+      requestId: params.requestId,
+      amount: params.amount,
+      receivedDate,
+      createdAt: Date.now()
+    };
+    payment.id = await db.payments.add(payment);
+    return payment;
+  });
+}
+
+/** Checklist action: checking records the remaining balance as received today; unchecking reverses only entries created by this checklist. */
+export async function setInvoicePaymentChecklist(invoiceId: number, checked: boolean): Promise<void> {
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || typeof checked !== 'boolean') {
+    throw new InvalidPaymentError();
+  }
+  await db.transaction('rw', db.invoices, db.payments, async () => {
+    const invoice = await db.invoices.get(invoiceId);
+    if (!invoice) throw new InvalidPaymentError('INVOICE_NOT_FOUND');
+    if (invoice.status !== 'confirmed') throw new InvalidPaymentError('CANCELLED_INVOICE');
+    const payments = await db.payments.where('invoiceId').equals(invoiceId).toArray();
+    if (!checked) {
+      const activeChecklistPayments = payments.filter((payment) => payment.checklistEntry && payment.reversedAt == null && payment.id != null);
+      for (const payment of activeChecklistPayments) await db.payments.update(payment.id!, { reversedAt: Date.now() });
+      return;
+    }
+    const paid = payments.filter((payment) => payment.reversedAt == null).reduce((sum, payment) => sum + payment.amount, 0);
+    const remaining = invoice.grandTotal - paid;
+    if (remaining < 0) throw new InvalidPaymentError('PAYMENT_EXCEEDS_BALANCE');
+    if (remaining === 0) return; // Repeated check is idempotent; do not duplicate receipt records.
+    const requestId = globalThis.crypto?.randomUUID?.() ?? `check-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    await db.payments.add({
+      invoiceId,
+      requestId,
+      amount: remaining,
+      receivedDate: currentISTDateKey(),
+      createdAt: Date.now(),
+      checklistEntry: true
+    });
+  });
+}
+
+export async function getInvoicePaymentSummary(invoiceId: number): Promise<{
+  paid: number; balance: number; status: 'unpaid' | 'partial' | 'paid'; payments: InvoicePayment[];
+}> {
+  const invoice = await db.invoices.get(invoiceId);
+  if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+  const payments = (await db.payments.where('invoiceId').equals(invoiceId).sortBy('receivedDate')).filter((payment) => payment.reversedAt == null);
+  const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
+  return { paid, balance: Math.max(0, invoice.grandTotal - paid), status: paid >= invoice.grandTotal ? 'paid' : paid === 0 ? 'unpaid' : 'partial', payments };
+}
+
 export class InvalidDeletePinError extends Error {
   constructor() {
     super('INVALID_DELETE_PIN');
@@ -221,10 +311,11 @@ export async function deleteInvoiceWithPin(invoiceId: number, pin: string): Prom
   const settings = await db.settings.get('settings');
   if (!settings || !(await verifyPin(pin, settings.pinHash))) throw new InvalidDeletePinError();
 
-  await db.transaction('rw', db.invoices, db.invoiceItems, async () => {
+  await db.transaction('rw', db.invoices, db.invoiceItems, db.payments, async () => {
     const invoice = await db.invoices.get(invoiceId);
     if (!invoice) throw new Error('INVOICE_NOT_FOUND');
     await db.invoiceItems.where('invoiceId').equals(invoiceId).delete();
+    await db.payments.where('invoiceId').equals(invoiceId).delete();
     await db.invoices.delete(invoiceId);
   });
 }
@@ -247,6 +338,7 @@ export interface BackupData {
   settings: unknown[];
   monthlyBills?: unknown[];
   monthlyBillItems?: unknown[];
+  payments?: unknown[];
 }
 
 export class InvalidBackupError extends Error {
@@ -266,13 +358,14 @@ function isSafeId(value: unknown): value is number {
 
 /** Validate backup structure and cross-table references before any data is cleared. */
 export function validateBackupData(value: unknown): value is BackupData {
-  if (!isObject(value) || ![1, 2].includes(Number(value.version)) || !Number.isFinite(value.exportedAt)) return false;
+  if (!isObject(value) || ![1, 2, 3].includes(Number(value.version)) || !Number.isFinite(value.exportedAt)) return false;
   const arrayKeys = [
     'business', 'parties', 'items', 'partyItems', 'rates',
     'invoices', 'invoiceItems', 'templates', 'settings'
   ] as const;
   if (!arrayKeys.every((key) => Array.isArray(value[key]))) return false;
-  if (value.version === 2 && (!Array.isArray(value.monthlyBills) || !Array.isArray(value.monthlyBillItems))) return false;
+  if (Number(value.version) >= 2 && (!Array.isArray(value.monthlyBills) || !Array.isArray(value.monthlyBillItems))) return false;
+  if (Number(value.version) >= 3 && !Array.isArray(value.payments)) return false;
 
   const business = value.business as unknown[];
   const parties = value.parties as unknown[];
@@ -359,6 +452,23 @@ export function validateBackupData(value: unknown): value is BackupData {
     if (!aggregate || aggregate.quantity !== inv.totalQuantity || aggregate.amount !== inv.grandTotal) return false;
   }
 
+  const payments = Array.isArray(value.payments) ? value.payments : [];
+  const paymentIds = new Set<number>();
+  const requestIds = new Set<string>();
+  const paidByInvoice = new Map<number, number>();
+  for (const payment of payments) {
+    if (!isObject(payment) || !isSafeId(payment.id) || !isSafeId(payment.invoiceId) || !invoiceIds.has(payment.invoiceId) || typeof payment.requestId !== 'string' || payment.requestId.length < 8 || payment.requestId.length > 100 || !Number.isSafeInteger(payment.amount) || Number(payment.amount) <= 0 || typeof payment.receivedDate !== 'string' || !isValidDateKey(payment.receivedDate) || payment.receivedDate > currentISTDateKey() || !Number.isSafeInteger(payment.createdAt) || (payment.checklistEntry !== undefined && typeof payment.checklistEntry !== 'boolean') || (payment.reversedAt !== undefined && !Number.isSafeInteger(payment.reversedAt)) || paymentIds.has(payment.id) || requestIds.has(payment.requestId)) return false;
+    const invoice = invoices.find((entry) => isObject(entry) && entry.id === payment.invoiceId);
+    if (!isObject(invoice)) return false;
+    paymentIds.add(payment.id);
+    requestIds.add(payment.requestId);
+    if (invoice.status === 'confirmed' && payment.reversedAt === undefined) {
+      const paid = (paidByInvoice.get(payment.invoiceId) ?? 0) + Number(payment.amount);
+      if (paid > Number(invoice.grandTotal)) return false;
+      paidByInvoice.set(payment.invoiceId, paid);
+    }
+  }
+
   const template = templates[0];
   if (
     !isObject(template) ||
@@ -419,7 +529,7 @@ export function validateBackupData(value: unknown): value is BackupData {
 }
 
 export async function exportBackup(): Promise<BackupData> {
-  const [business, parties, items, partyItems, rates, invoices, invoiceItems, templates, settings, monthlyBills, monthlyBillItems] =
+  const [business, parties, items, partyItems, rates, invoices, invoiceItems, templates, settings, monthlyBills, monthlyBillItems, payments] =
     await Promise.all([
       db.business.toArray(),
       db.parties.toArray(),
@@ -431,10 +541,11 @@ export async function exportBackup(): Promise<BackupData> {
       db.templates.toArray(),
       db.settings.toArray(),
       db.monthlyBills.toArray(),
-      db.monthlyBillItems.toArray()
+      db.monthlyBillItems.toArray(),
+      db.payments.toArray()
     ]);
   return {
-    version: 2,
+    version: 3,
     exportedAt: Date.now(),
     business,
     parties,
@@ -446,7 +557,8 @@ export async function exportBackup(): Promise<BackupData> {
     templates,
     settings,
     monthlyBills,
-    monthlyBillItems
+    monthlyBillItems,
+    payments
   };
 }
 
@@ -468,7 +580,8 @@ export async function restoreBackup(data: BackupData): Promise<void> {
       db.templates,
       db.settings,
       db.monthlyBills,
-      db.monthlyBillItems
+      db.monthlyBillItems,
+      db.payments
     ],
     async () => {
       await Promise.all([
@@ -482,7 +595,8 @@ export async function restoreBackup(data: BackupData): Promise<void> {
         db.templates.clear(),
         db.settings.clear(),
         db.monthlyBills.clear(),
-        db.monthlyBillItems.clear()
+        db.monthlyBillItems.clear(),
+        db.payments.clear()
       ]);
       await db.business.bulkPut(data.business as any);
       await db.parties.bulkPut(data.parties as any);
@@ -495,6 +609,7 @@ export async function restoreBackup(data: BackupData): Promise<void> {
       await db.settings.bulkPut(data.settings as any);
       if (data.monthlyBills?.length) await db.monthlyBills.bulkPut(data.monthlyBills as any);
       if (data.monthlyBillItems?.length) await db.monthlyBillItems.bulkPut(data.monthlyBillItems as any);
+      if (data.payments?.length) await db.payments.bulkPut(data.payments as any);
     }
   );
 }

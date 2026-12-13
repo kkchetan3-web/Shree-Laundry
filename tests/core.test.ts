@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { db } from '../src/db/database';
+import Dexie from 'dexie';
+import { db, ShreeDB } from '../src/db/database';
 import { ensureSeed, INITIAL_ITEMS } from '../src/db/seed';
 import {
   addParty,
@@ -13,6 +14,9 @@ import {
   getBillingRows,
   getPartyRateRows,
   InvalidInvoiceDataError,
+  InvalidPaymentError,
+  recordInvoicePayment,
+  setInvoicePaymentChecklist,
   restoreBackup,
   validateBackupData
 } from '../src/lib/dbHelpers';
@@ -20,6 +24,8 @@ import { formatINR, parseRupees, parseRupeesStrict, toPaise } from '../src/lib/m
 import { hashPin, isLegacyPinHash, verifyPin } from '../src/lib/security';
 import { normalizeQuantity, parseQuantityInput } from '../src/lib/quantity';
 import { formatIST } from '../src/lib/time';
+import { calculateFinancialTotals, calculateMonthlyFinance } from '../src/lib/finance';
+import { currentISTDateKey, daysInMonth, isValidDateKey, istDateKey } from '../src/lib/financeDates';
 import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob, MONTHLY_DAY_COLUMN_CENTERS, MONTHLY_ITEM_ROW_CENTERS } from '../src/lib/monthlyBill';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
@@ -139,6 +145,66 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(savedLine?.amount).toBe(3750);
     expect(savedLine?.rowNumber).toBe(1);
 
+    // New and legacy invoices remain unpaid until the user explicitly ticks received.
+    const initialFinance = calculateMonthlyFinance({
+      month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
+      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+    });
+    expect(initialFinance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('unpaid');
+    expect(initialFinance.received).toBe(0);
+    // Checklist toggles are repeat-safe and only mark payment after an explicit tick.
+    expect(await db.payments.where('invoiceId').equals(invoiceId).count()).toBe(0);
+    await setInvoicePaymentChecklist(invoiceId, true);
+    await setInvoicePaymentChecklist(invoiceId, true);
+    expect(await db.payments.where('invoiceId').equals(invoiceId).count()).toBe(1);
+    expect((await db.payments.where('invoiceId').equals(invoiceId).first())?.amount).toBe(4760);
+    await setInvoicePaymentChecklist(invoiceId, false);
+    const firstChecklistReceipt = await db.payments.where('invoiceId').equals(invoiceId).first();
+    expect(firstChecklistReceipt?.reversedAt).toBeTypeOf('number');
+
+    const firstReceipt = await recordInvoicePayment({
+      invoiceId, amount: 1234, receivedDate: '2026-12-13', requestId: 'test-payment-request-1'
+    });
+    const repeatedReceipt = await recordInvoicePayment({
+      invoiceId, amount: 1234, receivedDate: '2026-12-13', requestId: 'test-payment-request-1'
+    });
+    expect(repeatedReceipt.id).toBe(firstReceipt.id);
+    await expect(recordInvoicePayment({
+      invoiceId, amount: 4000, receivedDate: '2026-12-13', requestId: 'test-payment-request-2'
+    })).rejects.toBeInstanceOf(InvalidPaymentError);
+    await expect(recordInvoicePayment({
+      invoiceId, amount: 1234, receivedDate: '2026-12-14', requestId: 'test-payment-request-3'
+    })).rejects.toBeInstanceOf(InvalidPaymentError);
+    const finance = calculateMonthlyFinance({
+      month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
+      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+    });
+    expect(finance.received).toBe(1234);
+    expect(finance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('partial');
+    expect(finance.invoices.find((entry) => entry.id === invoiceId)?.balance).toBe(3526);
+    expect(finance.days.find((entry) => entry.date === '2026-12-13')?.received).toBe(1234);
+    expect(calculateFinancialTotals({
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+    })).toMatchObject({ totalReceived: 1234, totalOutstanding: 3526, monthReceived: 1234, monthOutstanding: 3526 });
+    await setInvoicePaymentChecklist(invoiceId, true); // Tick records only the remaining balance.
+    const paidFinance = calculateMonthlyFinance({
+      month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
+      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+    });
+    expect(paidFinance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('paid');
+    expect(paidFinance.invoices.find((entry) => entry.id === invoiceId)?.balance).toBe(0);
+    expect(calculateFinancialTotals({
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+    })).toMatchObject({ totalReceived: 4760, totalOutstanding: 0, monthReceived: 4760, monthOutstanding: 0 });
+    await setInvoicePaymentChecklist(invoiceId, false);
+    const preservedReceipts = await db.payments.where('invoiceId').equals(invoiceId).toArray();
+    expect(preservedReceipts).toHaveLength(3);
+    expect(preservedReceipts.filter((payment) => payment.reversedAt == null).map((payment) => payment.amount)).toEqual([1234]);
+    expect(calculateFinancialTotals({
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+    })).toMatchObject({ totalReceived: 1234, totalOutstanding: 3526 });
+    await setInvoicePaymentChecklist(invoiceId, true);
+
     await expect(
       createInvoice({
         partyId,
@@ -241,11 +307,13 @@ describe('core billing and data rules (IndexedDB)', () => {
       invoiceTime: Date.UTC(2027, 2, 1),
       lines: [{ itemId: itemIds[0], description: 'Test item', quantity: 1, rate: 100 }]
     });
+    await recordInvoicePayment({ invoiceId, amount: 50, receivedDate: currentISTDateKey(), requestId: 'delete-payment-test-1' });
     await expect(deleteInvoiceWithPin(invoiceId, 'wrong')).rejects.toBeInstanceOf(InvalidDeletePinError);
     expect(await db.invoices.get(invoiceId)).toBeDefined();
     await deleteInvoiceWithPin(invoiceId, '1234');
     expect(await db.invoices.get(invoiceId)).toBeUndefined();
     expect(await db.invoiceItems.where('invoiceId').equals(invoiceId).count()).toBe(0);
+    expect(await db.payments.where('invoiceId').equals(invoiceId).count()).toBe(0);
   });
 
   it('exports and restores a complete local backup', async () => {
@@ -258,18 +326,29 @@ describe('core billing and data rules (IndexedDB)', () => {
       rates: backup.rates.length,
       invoices: backup.invoices.length,
       invoiceItems: backup.invoiceItems.length,
+      payments: backup.payments?.length ?? 0,
       templates: backup.templates.length,
       settings: backup.settings.length
     };
+    expect(backup.version).toBe(3);
+    expect(backup.payments).toHaveLength(4);
+    expect(backup.payments.filter((payment: any) => payment.reversedAt != null)).toHaveLength(2);
     expect(validateBackupData(backup)).toBe(true);
+    const cancelledInvoiceBackup = structuredClone(backup) as any;
+    cancelledInvoiceBackup.invoices.find((invoice: any) => invoice.invoiceNumber === 'MANUAL-001').status = 'cancelled';
+    expect(validateBackupData(cancelledInvoiceBackup)).toBe(true); // Preserve linked receipt history; calculations exclude it.
     const malformed = structuredClone(backup) as any;
-    malformed.templates[0].width = 0;
+    malformed.payments.find((payment: any) => payment.reversedAt === undefined).amount += 100000;
     expect(validateBackupData(malformed)).toBe(false);
-    await expect(restoreBackup(malformed)).rejects.toBeTruthy();
+    const malformedAgain = structuredClone(backup) as any;
+    malformedAgain.templates[0].width = 0;
+    expect(validateBackupData(malformedAgain)).toBe(false);
+    await expect(restoreBackup(malformedAgain)).rejects.toBeTruthy();
     expect(await db.parties.count()).toBe(counts.parties);
     await db.parties.clear();
     await db.invoices.clear();
     await db.invoiceItems.clear();
+    await db.payments.clear();
     expect(await db.parties.count()).toBe(0);
     await restoreBackup(backup);
     expect(await db.business.count()).toBe(counts.business);
@@ -279,6 +358,7 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(await db.rates.count()).toBe(counts.rates);
     expect(await db.invoices.count()).toBe(counts.invoices);
     expect(await db.invoiceItems.count()).toBe(counts.invoiceItems);
+    expect(await db.payments.count()).toBe(counts.payments);
     expect(await db.templates.count()).toBe(counts.templates);
     expect(await db.settings.count()).toBe(counts.settings);
     expect((await db.rates.toArray()).map((rate) => [rate.partyId, rate.itemId, rate.rate])).toEqual(
@@ -286,6 +366,15 @@ describe('core billing and data rules (IndexedDB)', () => {
     );
     expect((await db.templates.get('default'))?.fields).toEqual((backup.templates[0] as any).fields);
     expect((await db.settings.get('settings'))?.pinHash).toBe((backup.settings[0] as any).pinHash);
+
+    const legacyV2 = structuredClone(backup) as any;
+    legacyV2.version = 2;
+    delete legacyV2.payments;
+    await restoreBackup(legacyV2);
+    expect(await db.invoices.count()).toBe(counts.invoices);
+    expect(await db.payments.count()).toBe(0); // Never infer payment from old invoice records.
+    await restoreBackup(backup);
+    expect(await db.payments.count()).toBe(counts.payments);
 
     db.close();
     await db.open();
@@ -310,5 +399,77 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(isLegacyPinHash(legacyHash)).toBe(true);
     expect(await verifyPin('1234', legacyHash)).toBe(true);
     expect(await verifyPin('0000', legacyHash)).toBe(false);
+  });
+});
+
+
+describe('IST finance periods and database migration', () => {
+  it('uses IST day boundaries and correct leap-year month lengths', () => {
+    expect(istDateKey(Date.UTC(2026, 10, 30, 19, 0))).toBe('2026-12-01');
+    expect(istDateKey(Date.UTC(2026, 11, 31, 18, 29))).toBe('2026-12-31');
+    expect(daysInMonth('2024-02')).toBe(29);
+    expect(daysInMonth('2025-02')).toBe(28);
+    expect(isValidDateKey('2024-02-29')).toBe(true);
+    expect(isValidDateKey('2025-02-29')).toBe(false);
+  });
+
+  it('separates billed-by-invoice-date from collected-by-receipt-date and groups both party types', () => {
+    const invoices = [
+      { id: 1, invoiceNumber: 'R-1', partyId: 10, invoiceTime: Date.UTC(2024, 1, 5, 4), totalQuantity: 1, grandTotal: 1000, status: 'confirmed' as const, createdAt: 1 },
+      { id: 2, invoiceNumber: 'C-1', partyId: 20, invoiceTime: Date.UTC(2024, 1, 29, 4), totalQuantity: 1, grandTotal: 2000, status: 'confirmed' as const, createdAt: 2 },
+      { id: 3, invoiceNumber: 'R-OLD', partyId: 10, invoiceTime: Date.UTC(2024, 0, 10, 4), totalQuantity: 1, grandTotal: 500, status: 'confirmed' as const, createdAt: 3 },
+      { id: 4, invoiceNumber: 'C-CANCELLED', partyId: 20, invoiceTime: Date.UTC(2024, 1, 12, 4), totalQuantity: 1, grandTotal: 700, status: 'cancelled' as const, createdAt: 4 }
+    ];
+    const payments = [
+      { id: 1, invoiceId: 1, requestId: 'fixture-payment-1', amount: 200, receivedDate: '2024-02-06', createdAt: 1 },
+      { id: 2, invoiceId: 3, requestId: 'fixture-payment-2', amount: 150, receivedDate: '2024-02-10', createdAt: 2 },
+      { id: 3, invoiceId: 2, requestId: 'fixture-payment-3', amount: 2000, receivedDate: '2024-03-01', createdAt: 3 },
+      { id: 4, invoiceId: 1, requestId: 'fixture-payment-1', amount: 200, receivedDate: '2024-02-06', createdAt: 4 },
+      { id: 5, invoiceId: 4, requestId: 'fixture-payment-cancelled', amount: 300, receivedDate: '2024-02-12', createdAt: 5 },
+      { id: 6, invoiceId: 3, requestId: 'fixture-payment-previous-month', amount: 50, receivedDate: '2024-01-20', createdAt: 6 }
+    ];
+    const parties = [
+      { id: 10, name: 'Deactivated resort with balance', type: 'resort' as const, status: 'inactive' as const, createdAt: 1 },
+      { id: 20, name: 'Client', type: 'client' as const, status: 'active' as const, createdAt: 2 }
+    ];
+    const result = calculateMonthlyFinance({ month: '2024-02', invoices, payments, parties, now: Date.UTC(2024, 1, 29, 15) });
+    expect(result.billed).toBe(3000);
+    expect(result.received).toBe(350);
+    expect(result.outstandingIssued).toBe(2800);
+    expect(result.outstandingAll).toBe(3100);
+    expect(result.days.find((day) => day.date === '2024-02-29')?.billed).toBe(2000);
+    expect(result.parties.find((party) => party.partyType === 'resort')).toMatchObject({ billed: 1000, received: 350, outstandingIssued: 800 });
+    expect(result.parties.find((party) => party.partyType === 'client')).toMatchObject({ billed: 2000, received: 0, outstandingIssued: 2000 });
+    const overall = calculateFinancialTotals({ month: '2024-02', invoices, payments, parties, now: Date.UTC(2024, 1, 29, 15) });
+    const resort = calculateFinancialTotals({ month: '2024-02', invoices, payments, parties, partyId: 10, now: Date.UTC(2024, 1, 29, 15) });
+    const client = calculateFinancialTotals({ month: '2024-02', invoices, payments, parties, partyId: 20, now: Date.UTC(2024, 1, 29, 15) });
+    expect(overall).toMatchObject({ totalReceived: 400, totalOutstanding: 3100, monthReceived: 350, monthOutstanding: 2800 });
+    expect(resort).toMatchObject({ totalReceived: 400, totalOutstanding: 1100, monthReceived: 350, monthOutstanding: 800 });
+    expect(overall.monthReceived).toBe(result.received);
+    expect(overall.totalOutstanding).toBe(result.outstandingAll);
+    expect(overall.totalReceived).toBe(resort.totalReceived + client.totalReceived);
+    expect(overall.totalOutstanding).toBe(resort.totalOutstanding + client.totalOutstanding);
+  });
+
+  it('upgrades a version 2 database without changing invoices or inferring payments', async () => {
+    const name = `shree-laundry-migration-${Date.now()}`;
+    const legacy = new Dexie(name);
+    legacy.version(2).stores({
+      business: 'id', parties: '++id, type, status, name', items: '++id, catalog, rowNumber, sequence, active',
+      partyItems: '++id, partyId, itemId, [partyId+itemId]', rates: '++id, partyId, itemId, [partyId+itemId]',
+      invoices: '++id, invoiceNumber, partyId, status, invoiceTime', invoiceItems: '++id, invoiceId, itemId',
+      templates: 'id', settings: 'id', monthlyBills: '++id, partyId, month, createdAt', monthlyBillItems: '++id, billId, itemId'
+    });
+    const oldInvoiceId = await legacy.table('invoices').add({
+      invoiceNumber: 'OLD-INV', partyId: 1, invoiceTime: Date.UTC(2024, 0, 1),
+      totalQuantity: 1, grandTotal: 500, status: 'confirmed', createdAt: Date.UTC(2024, 0, 1)
+    });
+    await legacy.close();
+    const migrated = new ShreeDB(name);
+    await migrated.open();
+    expect(await migrated.invoices.get(oldInvoiceId as number)).toMatchObject({ invoiceNumber: 'OLD-INV', grandTotal: 500 });
+    expect(await migrated.payments.count()).toBe(0);
+    await migrated.close();
+    await Dexie.delete(name);
   });
 });

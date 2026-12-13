@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Card } from '../../components/ui';
 
 const SECTIONS = [
+  { to: '/owner/finance', label: 'Financial Dashboard', desc: 'Monthly billing, payments & outstanding balances' },
   { to: '/owner/business', label: 'Business Profile', desc: 'Name, proprietor, owner PIN' },
   { to: '/owner/parties', label: 'Resort & Client Management', desc: 'Add, edit, deactivate' },
   { to: '/owner/items', label: 'Item Management', desc: 'Separate resort linen and client apparel' },

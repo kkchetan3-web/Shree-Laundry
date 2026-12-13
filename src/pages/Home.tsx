@@ -5,6 +5,7 @@ import { db } from '../db/database';
 import { Button, Card, Modal, EmptyState } from '../components/ui';
 import PartyForm from '../components/PartyForm';
 import type { PartyType } from '../db/types';
+import FinancialSummary from '../components/FinancialSummary';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -38,6 +39,8 @@ export default function Home() {
           Owner
         </Link>
       </header>
+
+      <FinancialSummary />
 
       <div className="search-wrap">
         <input

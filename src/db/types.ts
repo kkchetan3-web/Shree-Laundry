@@ -1,0 +1,123 @@
+// ---------------------------------------------------------------------------
+// Shree Laundry - database types
+// All monetary values are stored as INTEGER PAISE (1 rupee = 100 paise) to
+// avoid floating-point rounding errors. Display with formatINR().
+// ---------------------------------------------------------------------------
+
+export type PartyType = 'resort' | 'client';
+export type ActiveStatus = 'active' | 'inactive';
+export type InvoiceStatus = 'confirmed' | 'cancelled';
+
+export interface Business {
+  id: string; // always 'business' (single record)
+  name: string;
+  proprietor: string;
+  address?: string;
+  phone?: string;
+  updatedAt: number;
+}
+
+export interface Party {
+  id?: number;
+  type: PartyType;
+  name: string;
+  contactPerson?: string;
+  mobile?: string;
+  address?: string;
+  notes?: string;
+  status: ActiveStatus;
+  createdAt: number;
+}
+
+export interface LaundryItem {
+  id?: number;
+  rowNumber: number; // 1..29 (cash memo row)
+  description: string; // '' for the 6 blank editable rows
+  sequence: number; // display order
+  active: boolean;
+}
+
+export interface PartyItem {
+  id?: number;
+  partyId: number;
+  itemId: number;
+  applicable: boolean; // is this item shown for this party?
+}
+
+export interface Rate {
+  id?: number;
+  partyId: number;
+  itemId: number;
+  rate: number; // paise
+  status: ActiveStatus;
+  updatedAt: number;
+}
+
+export interface Invoice {
+  id?: number;
+  invoiceNumber: string; // manual, as printed on physical cash memo
+  partyId: number;
+  invoiceTime: number; // epoch ms (UTC); displayed in IST
+  totalQuantity: number;
+  grandTotal: number; // paise
+  status: InvoiceStatus;
+  createdAt: number;
+}
+
+// Line-item snapshot. description & rate are FROZEN at confirmation time so
+// later master-data changes never alter historical invoices.
+export interface InvoiceItem {
+  id?: number;
+  invoiceId: number;
+  itemId: number;
+  description: string;
+  quantity: number;
+  rate: number; // paise (historical)
+  amount: number; // paise (historical)
+  sequence: number;
+  rowNumber?: number; // fixed printed row on the physical cash memo
+}
+
+export interface TemplateField {
+  key: string;
+  x: number; // fraction 0..1 of template width
+  y: number; // fraction 0..1 of template height
+  size: number; // font size in px at base width
+  align: 'left' | 'center' | 'right';
+}
+
+// Optional box describing where the item table is drawn on an uploaded image.
+export interface ItemsBox {
+  x: number; // fraction
+  y: number; // fraction (top of first row)
+  w: number; // fraction width
+  rowH: number; // fraction per row
+  fontSize: number; // px at base width
+  useMemoRows?: boolean; // align data to fixed rows on the printed 29-row cash memo
+}
+
+export interface InvoiceTemplate {
+  id: string; // 'default'
+  name: string;
+  imageData?: string; // data URL of uploaded cash-memo image
+  width: number;
+  height: number;
+  fields: TemplateField[];
+  itemsBox?: ItemsBox;
+  updatedAt: number;
+}
+
+export interface OwnerSettings {
+  id: string; // 'settings'
+  pinHash: string; // SHA-256 of PIN (never the raw PIN)
+  defaultPinWarning: boolean;
+  updatedAt: number;
+}
+
+// A billing row shown on the billing screen (item + its rate for this party).
+export interface BillingRow {
+  item: LaundryItem;
+  applicable: boolean;
+  rate: number | null; // paise, or null if not set
+  rateStatus: ActiveStatus | null;
+}

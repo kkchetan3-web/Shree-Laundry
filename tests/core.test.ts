@@ -14,9 +14,11 @@ import {
   getBillingRows,
   getPartyRateRows,
   InvalidInvoiceDataError,
+  InvalidInvoiceNumberPinError,
   InvalidPaymentError,
   recordInvoicePayment,
   setInvoicePaymentChecklist,
+  updateInvoiceNumberWithPin,
   restoreBackup,
   validateBackupData
 } from '../src/lib/dbHelpers';
@@ -26,6 +28,7 @@ import { normalizeQuantity, parseQuantityInput } from '../src/lib/quantity';
 import { formatIST } from '../src/lib/time';
 import { calculateFinancialTotals, calculateMonthlyFinance } from '../src/lib/finance';
 import { currentISTDateKey, daysInMonth, isValidDateKey, istDateKey } from '../src/lib/financeDates';
+import { suggestNextInvoiceNumber } from '../src/lib/invoiceNumbers';
 import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob, MONTHLY_DAY_COLUMN_CENTERS, MONTHLY_ITEM_ROW_CENTERS } from '../src/lib/monthlyBill';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
@@ -213,7 +216,28 @@ describe('core billing and data rules (IndexedDB)', () => {
         lines: [{ itemId: itemIds[0], description: 'Duvet cover single', quantity: 1, rate: 1 }]
       })
     ).rejects.toBeInstanceOf(DuplicateInvoiceError);
-    expect(await db.invoices.where('invoiceNumber').equals('MANUAL-001').count()).toBe(1);
+    expect(await db.invoices.where('[partyId+invoiceNumber]').equals([partyId, 'MANUAL-001']).count()).toBe(1);
+
+    const clientManualId = await createInvoice({
+      partyId: otherPartyId,
+      invoiceNumber: 'MANUAL-001',
+      invoiceTime: Date.UTC(2026, 11, 13),
+      lines: [{ itemId: itemIds[0], description: 'Client party snapshot', quantity: 1, rate: 250 }]
+    });
+    expect((await db.invoices.get(clientManualId))?.invoiceNumber).toBe('MANUAL-001');
+    expect(await db.invoices.where('[partyId+invoiceNumber]').equals([otherPartyId, 'MANUAL-001']).count()).toBe(1);
+
+    const clientSecondId = await createInvoice({
+      partyId: otherPartyId,
+      invoiceNumber: 'CLIENT-SECOND',
+      invoiceTime: Date.UTC(2026, 11, 14),
+      lines: [{ itemId: itemIds[1], description: 'Second client snapshot', quantity: 1, rate: 400 }]
+    });
+    await expect(updateInvoiceNumberWithPin(clientSecondId, 'MANUAL-001', '1234')).rejects.toBeInstanceOf(DuplicateInvoiceError);
+    await expect(updateInvoiceNumberWithPin(clientSecondId, 'CLIENT-002', 'wrong')).rejects.toBeInstanceOf(InvalidInvoiceNumberPinError);
+    await updateInvoiceNumberWithPin(clientSecondId, 'CLIENT-002', '1234');
+    expect((await db.invoices.get(clientSecondId))?.invoiceNumber).toBe('CLIENT-002');
+    expect((await db.invoiceItems.where('invoiceId').equals(clientSecondId).first())?.description).toBe('Second client snapshot');
 
     const largeId = await createInvoice({
       partyId,
@@ -404,6 +428,13 @@ describe('core billing and data rules (IndexedDB)', () => {
 
 
 describe('IST finance periods and database migration', () => {
+  it('suggests the next padded numeric invoice number within a party series', () => {
+    expect(suggestNextInvoiceNumber([])).toBe('01');
+    expect(suggestNextInvoiceNumber(['01', '02', '03'])).toBe('04');
+    expect(suggestNextInvoiceNumber(['009'])).toBe('010');
+    expect(suggestNextInvoiceNumber(['INV-A', 'CASH-7'])).toBe('01');
+  });
+
   it('uses IST day boundaries and correct leap-year month lengths', () => {
     expect(istDateKey(Date.UTC(2026, 10, 30, 19, 0))).toBe('2026-12-01');
     expect(istDateKey(Date.UTC(2026, 11, 31, 18, 29))).toBe('2026-12-31');

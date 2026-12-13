@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
@@ -11,6 +11,7 @@ import { Button, EmptyState } from '../components/ui';
 import { formatINR } from '../lib/money';
 import { formatIST } from '../lib/time';
 import { useToast } from '../context/ToastContext';
+import { suggestNextInvoiceNumber } from '../lib/invoiceNumbers';
 
 interface ConfirmState {
   partyId: number;
@@ -31,20 +32,22 @@ export default function InvoiceConfirm() {
     [state]
   );
 
+  const partyInvoices = useLiveQuery(
+    () => (state ? db.invoices.where('partyId').equals(state.partyId).toArray() : []),
+    [state?.partyId]
+  );
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [dup, setDup] = useState(false);
+  const [numberTouched, setNumberTouched] = useState(false);
+  const suggestedNumber = partyInvoices ? suggestNextInvoiceNumber(partyInvoices.map((invoice) => invoice.invoiceNumber)) : '';
+  const duplicate = Boolean(invoiceNumber.trim() && partyInvoices?.some(
+    (invoice) => invoice.invoiceNumber === invoiceNumber.trim()
+  ));
   const [busy, setBusy] = useState(false);
   const confirmedRef = useRef(false);
 
-  const onNumberChange = async (v: string) => {
-    setInvoiceNumber(v);
-    if (!v.trim()) {
-      setDup(false);
-      return;
-    }
-    const ex = await db.invoices.where('invoiceNumber').equals(v.trim()).first();
-    setDup(!!ex);
-  };
+  useEffect(() => {
+    if (!numberTouched && suggestedNumber) setInvoiceNumber(suggestedNumber);
+  }, [numberTouched, suggestedNumber]);
 
   const confirm = async () => {
     if (!state) return;
@@ -52,8 +55,8 @@ export default function InvoiceConfirm() {
       toast.show('Please enter the invoice number.', 'error');
       return;
     }
-    if (dup) {
-      toast.show('This invoice number already exists. Use a different number.', 'error');
+    if (duplicate) {
+      toast.show('This invoice number already exists for this resort/client. Use a different number.', 'error');
       return;
     }
     if (confirmedRef.current) return; // guard against double-tap
@@ -72,8 +75,7 @@ export default function InvoiceConfirm() {
       confirmedRef.current = false;
       setBusy(false);
       if (e instanceof DuplicateInvoiceError) {
-        setDup(true);
-        toast.show('This invoice number already exists.', 'error');
+        toast.show('This invoice number already exists for this resort/client. Use a different number.', 'error');
       } else {
         toast.show('Unable to save invoice. Please try again.', 'error');
       }
@@ -122,15 +124,16 @@ export default function InvoiceConfirm() {
         <input
           className="field-input"
           value={invoiceNumber}
-          onChange={(e) => onNumberChange(e.target.value)}
-          placeholder="Enter invoice number as on cash memo"
+          onChange={(e) => { setNumberTouched(true); setInvoiceNumber(e.target.value); }}
+          placeholder="Invoice number"
           inputMode="text"
         />
       </div>
-      {dup && (
+      {partyInvoices && <p className="hint">Suggested next number for {party?.name ?? 'this party'}: {suggestedNumber}. You can change it; numbering is separate for each resort/client.</p>}
+      {duplicate && (
         <div className="warning-box">
-          This invoice number already exists. Please use a different number — the
-          existing invoice will not be overwritten.
+          This invoice number already exists for this resort/client. Use a different number —
+          the existing invoice will not be overwritten.
         </div>
       )}
 
@@ -162,7 +165,7 @@ export default function InvoiceConfirm() {
         <Button variant="secondary" onClick={() => navigate(`/party/${state.partyId}`)}>
           Go Back and Edit
         </Button>
-        <Button full large disabled={busy || dup || !invoiceNumber.trim()} onClick={confirm}>
+        <Button full large disabled={busy || duplicate || !invoiceNumber.trim() || !partyInvoices} onClick={confirm}>
           Confirm Invoice
         </Button>
       </div>

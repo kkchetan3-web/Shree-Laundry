@@ -1366,3 +1366,6 @@ textarea.field-input {
   .financial-summary-value { padding: 8px; }
   .financial-summary-heading > span { font-size: .66rem; }
 }
+
+.invoice-number-edit { margin: 12px 0; }
+.invoice-number-edit .hint { margin: 6px 2px 0; }

@@ -161,10 +161,11 @@ export async function createInvoice(params: {
     seenItems.add(line.itemId);
   }
 
-  return db.transaction('rw', db.invoices, db.invoiceItems, db.items, async () => {
+  try {
+    return await db.transaction('rw', db.invoices, db.invoiceItems, db.items, async () => {
     const existing = await db.invoices
-      .where('invoiceNumber')
-      .equals(params.invoiceNumber.trim())
+      .where('[partyId+invoiceNumber]')
+      .equals([params.partyId, invoiceNumber])
       .first();
     if (existing) throw new DuplicateInvoiceError();
 
@@ -207,7 +208,12 @@ export async function createInvoice(params: {
     }));
     await db.invoiceItems.bulkAdd(lineRecords);
     return invId;
-  });
+    });
+  } catch (error) {
+    if (error instanceof DuplicateInvoiceError) throw error;
+    if (error instanceof Error && error.name === 'ConstraintError') throw new DuplicateInvoiceError();
+    throw error;
+  }
 }
 
 export class InvalidPaymentError extends Error {
@@ -320,6 +326,42 @@ export async function deleteInvoiceWithPin(invoiceId: number, pin: string): Prom
   });
 }
 
+export class InvalidInvoiceNumberPinError extends Error {
+  constructor() {
+    super('INVALID_INVOICE_NUMBER_PIN');
+    this.name = 'InvalidInvoiceNumberPinError';
+  }
+}
+
+export class InvalidInvoiceNumberError extends Error {
+  constructor() {
+    super('INVALID_INVOICE_NUMBER');
+    this.name = 'InvalidInvoiceNumberError';
+  }
+}
+
+/** Change only the invoice number after owner PIN verification. */
+export async function updateInvoiceNumberWithPin(invoiceId: number, rawNumber: string, pin: string): Promise<void> {
+  const invoiceNumber = rawNumber.trim();
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !invoiceNumber) throw new InvalidInvoiceNumberError();
+  const settings = await db.settings.get('settings');
+  if (!settings || !(await verifyPin(pin, settings.pinHash))) throw new InvalidInvoiceNumberPinError();
+
+  try {
+    await db.transaction('rw', db.invoices, async () => {
+      const invoice = await db.invoices.get(invoiceId);
+      if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+      const duplicate = await db.invoices.where('[partyId+invoiceNumber]').equals([invoice.partyId, invoiceNumber]).first();
+      if (duplicate && duplicate.id !== invoiceId) throw new DuplicateInvoiceError();
+      await db.invoices.update(invoiceId, { invoiceNumber });
+    });
+  } catch (error) {
+    if (error instanceof DuplicateInvoiceError) throw error;
+    if (error instanceof Error && error.name === 'ConstraintError') throw new DuplicateInvoiceError();
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Backup / restore / export
 // ---------------------------------------------------------------------------
@@ -416,9 +458,10 @@ export function validateBackupData(value: unknown): value is BackupData {
   const invoiceNumbers = new Set<string>();
   for (const inv of invoices) {
     if (!isObject(inv) || !isSafeId(inv.id) || typeof inv.invoiceNumber !== 'string' || !inv.invoiceNumber.trim() || !isSafeId(inv.partyId) || !partyIds.has(inv.partyId) || !Number.isSafeInteger(inv.invoiceTime) || !Number.isSafeInteger(inv.totalQuantity) || Number(inv.totalQuantity) < 0 || !Number.isSafeInteger(inv.grandTotal) || Number(inv.grandTotal) < 0 || !['confirmed', 'cancelled'].includes(String(inv.status))) return false;
-    if (invoiceIds.has(inv.id) || invoiceNumbers.has(inv.invoiceNumber)) return false;
+    const partyInvoiceKey = `${inv.partyId}:${inv.invoiceNumber}`;
+    if (invoiceIds.has(inv.id) || invoiceNumbers.has(partyInvoiceKey)) return false;
     invoiceIds.add(inv.id);
-    invoiceNumbers.add(inv.invoiceNumber);
+    invoiceNumbers.add(partyInvoiceKey);
   }
   const lineIds = new Set<number>();
   const lineTotals = new Map<number, { quantity: number; amount: number; items: Set<number> }>();

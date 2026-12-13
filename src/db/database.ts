@@ -74,6 +74,20 @@ export class ShreeDB extends Dexie {
       monthlyBillItems: '++id, billId, itemId',
       payments: '++id, &requestId, invoiceId, receivedDate'
     });
+    this.version(4).stores({
+      business: 'id',
+      parties: '++id, type, status, name',
+      items: '++id, catalog, rowNumber, sequence, active',
+      partyItems: '++id, partyId, itemId, [partyId+itemId]',
+      rates: '++id, partyId, itemId, [partyId+itemId]',
+      invoices: '++id, &[partyId+invoiceNumber], invoiceNumber, partyId, status, invoiceTime',
+      invoiceItems: '++id, invoiceId, itemId',
+      templates: 'id',
+      settings: 'id',
+      monthlyBills: '++id, partyId, month, createdAt',
+      monthlyBillItems: '++id, billId, itemId',
+      payments: '++id, &requestId, invoiceId, receivedDate'
+    });
   }
 }
 

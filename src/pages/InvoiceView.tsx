@@ -10,7 +10,14 @@ import { formatINR } from '../lib/money';
 import { formatIST } from '../lib/time';
 import { useToast } from '../context/ToastContext';
 import { renderInvoiceCanvas, type RenderInput } from '../lib/invoiceRender';
-import { deleteInvoiceWithPin, InvalidDeletePinError } from '../lib/dbHelpers';
+import {
+  deleteInvoiceWithPin,
+  DuplicateInvoiceError,
+  InvalidDeletePinError,
+  InvalidInvoiceNumberError,
+  InvalidInvoiceNumberPinError,
+  updateInvoiceNumberWithPin
+} from '../lib/dbHelpers';
 
 export default function InvoiceView() {
   const { id } = useParams();
@@ -41,6 +48,10 @@ export default function InvoiceView() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePin, setDeletePin] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [numberEditOpen, setNumberEditOpen] = useState(false);
+  const [editedNumber, setEditedNumber] = useState('');
+  const [numberEditPin, setNumberEditPin] = useState('');
+  const [savingNumber, setSavingNumber] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,6 +103,30 @@ export default function InvoiceView() {
     }
   };
 
+  const saveInvoiceNumber = async () => {
+    setSavingNumber(true);
+    try {
+      await updateInvoiceNumberWithPin(invId, editedNumber, numberEditPin);
+      toast.show('Invoice number updated.', 'success');
+      setNumberEditOpen(false);
+      setEditedNumber('');
+      setNumberEditPin('');
+    } catch (error) {
+      if (error instanceof InvalidInvoiceNumberPinError) {
+        toast.show('Incorrect owner PIN. Invoice number was not changed.', 'error');
+        setNumberEditPin('');
+      } else if (error instanceof DuplicateInvoiceError) {
+        toast.show('That invoice number is already used by this resort/client.', 'error');
+      } else if (error instanceof InvalidInvoiceNumberError) {
+        toast.show('Enter a valid invoice number.', 'error');
+      } else {
+        toast.show('Unable to update the invoice number. Please try again.', 'error');
+      }
+    } finally {
+      setSavingNumber(false);
+    }
+  };
+
   return (
     <div className="page invoice-page">
       <div className="page-header">
@@ -107,6 +142,24 @@ export default function InvoiceView() {
         <div><span className="muted">Total Pieces</span><strong>{invoice.totalQuantity}</strong></div>
         <div><span className="muted">Grand Total</span><strong>{formatINR(invoice.grandTotal)}</strong></div>
       </div>
+
+      <div className="invoice-number-edit">
+        <Button variant="secondary" full onClick={() => { setEditedNumber(invoice.invoiceNumber); setNumberEditPin(''); setNumberEditOpen(true); }}>Edit Invoice Number</Button>
+        <p className="hint">Changing the number requires the owner PIN. The number must be unique for this resort/client.</p>
+      </div>
+
+      {numberEditOpen && <Modal
+        title="Edit invoice number"
+        onClose={() => { if (!savingNumber) { setNumberEditOpen(false); setEditedNumber(''); setNumberEditPin(''); } }}
+        footer={<div className="form-actions">
+          <Button variant="secondary" disabled={savingNumber} onClick={() => { setNumberEditOpen(false); setEditedNumber(''); setNumberEditPin(''); }}>Cancel</Button>
+          <Button disabled={savingNumber || !editedNumber.trim() || !numberEditPin} onClick={saveInvoiceNumber}>{savingNumber ? 'Saving…' : 'Save number'}</Button>
+        </div>}
+      >
+        <p>Enter the corrected invoice number for {party.name}. It can be reused by another resort/client, but not by another invoice for this same party.</p>
+        <Field label="Invoice Number" value={editedNumber} onChange={(event) => setEditedNumber(event.target.value)} autoFocus />
+        <Field label="Owner PIN" type="password" inputMode="numeric" autoComplete="current-password" value={numberEditPin} onChange={(event) => setNumberEditPin(event.target.value)} placeholder="Enter owner PIN" />
+      </Modal>}
 
       <div className="invoice-delete-area">
         <Button variant="danger" full disabled={deleting} onClick={() => setDeleteOpen(true)}>Delete Invoice</Button>

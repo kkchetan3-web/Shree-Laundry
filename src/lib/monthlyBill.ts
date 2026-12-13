@@ -54,6 +54,7 @@ export async function createMonthlyBill(partyId: number, month: string): Promise
     const rate = rateByItem.get(itemId) ?? data.rates[0] ?? 0;
     return {
       itemId,
+      rowNumber: itemById.get(itemId)?.rowNumber,
       description: itemById.get(itemId)?.description || data.description,
       sequence: itemById.get(itemId)?.sequence ?? data.sequence,
       dailyQuantities: data.quantities,
@@ -118,11 +119,14 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   const totalX = 696;
   const rateX = 735;
   const amountX = 781;
-  const linesBySequence = [...items].sort((a, b) => a.sequence - b.sequence).slice(0, 29);
-  linesBySequence.forEach((line, index) => {
-    const y = rowTop + index * rowHeight + rowHeight * 0.75;
+  const linesByRow = [...items]
+    .sort((a, b) => (a.rowNumber ?? a.sequence) - (b.rowNumber ?? b.sequence))
+    .slice(0, 29);
+  linesByRow.forEach((line, index) => {
+    const rowNumber = line.rowNumber ?? index + 1;
+    const y = rowTop + (rowNumber - 1) * rowHeight + rowHeight * 0.75;
     // Blank rows on the source form are available for custom resort items.
-    if (index >= 23) write(line.description.slice(0, 24), 59, y, 6.7);
+    if (rowNumber >= 24) write(line.description.slice(0, 24), 59, y, 6.7);
     line.dailyQuantities.forEach((quantity, day) => {
       if (quantity) write(String(quantity), dayStartX + day * dayWidth + dayWidth / 2, y, 6.3, false, 'center');
     });
@@ -143,6 +147,14 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);
   return new Blob([buffer], { type: 'application/pdf' });
+}
+
+export async function deleteMonthlyBill(billId: number): Promise<void> {
+  if (!Number.isSafeInteger(billId) || billId <= 0) throw new Error('INVALID_MONTHLY_BILL_ID');
+  await db.transaction('rw', db.monthlyBills, db.monthlyBillItems, async () => {
+    await db.monthlyBillItems.where('billId').equals(billId).delete();
+    await db.monthlyBills.delete(billId);
+  });
 }
 
 export async function getMonthlyBill(billId: number): Promise<{ bill: MonthlyBill; items: MonthlyBillItem[] } | null> {

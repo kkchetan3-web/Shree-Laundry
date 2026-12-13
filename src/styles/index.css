@@ -1193,3 +1193,97 @@ textarea.field-input {
   .party-open { display: none; }
   .invoice-page { padding-bottom: 240px; }
 }
+
+.monthly-sheet-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.monthly-sheet-actions .btn:first-child {
+  flex: 1;
+}
+
+.invoice-delete-area {
+  margin: 14px 0 22px;
+  padding: 14px;
+  border: 1px solid #f2c5c1;
+  border-radius: var(--radius);
+  background: #fff8f7;
+}
+
+.invoice-delete-area .hint {
+  margin-bottom: 0;
+}
+
+@media (max-width: 390px) {
+  .monthly-sheet-actions {
+    flex-direction: column;
+  }
+}
+
+.catalog-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.catalog-add-row .field-input {
+  min-width: 0;
+  flex: 1;
+}
+
+@media (max-width: 390px) {
+  .catalog-add-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.monthly-grid {
+  width: max-content;
+  min-width: 1420px;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.monthly-grid th,
+.monthly-grid td {
+  min-width: 34px;
+  padding: 7px 5px;
+  text-align: center !important;
+}
+
+.monthly-grid th:first-child,
+.monthly-grid td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 34px;
+  background: #f8fbf9;
+}
+
+.monthly-grid th:nth-child(2),
+.monthly-grid td:nth-child(2) {
+  position: sticky;
+  left: 34px;
+  z-index: 2;
+  min-width: 150px;
+  max-width: 150px;
+  text-align: left !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #fff;
+}
+
+.monthly-grid thead th:first-child,
+.monthly-grid thead th:nth-child(2),
+.monthly-grid tfoot th:first-child {
+  background: #e6f5ee;
+}
+
+.monthly-grid th:nth-last-child(-n + 3),
+.monthly-grid td:nth-last-child(-n + 3) {
+  min-width: 78px;
+}

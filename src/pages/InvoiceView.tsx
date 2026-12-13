@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
-import { Button, EmptyState, Spinner } from '../components/ui';
+import { Button, EmptyState, Field, Modal, Spinner } from '../components/ui';
 import { invoiceToPdfBlob } from '../lib/pdf';
 import { invoiceToPngBlob } from '../lib/image';
 import { shareFile } from '../lib/share';
@@ -10,10 +10,12 @@ import { formatINR } from '../lib/money';
 import { formatIST } from '../lib/time';
 import { useToast } from '../context/ToastContext';
 import { renderInvoiceCanvas, type RenderInput } from '../lib/invoiceRender';
+import { deleteInvoiceWithPin, InvalidDeletePinError } from '../lib/dbHelpers';
 
 export default function InvoiceView() {
   const { id } = useParams();
   const invId = Number(id);
+  const navigate = useNavigate();
   const toast = useToast();
 
   // Wrap the lookup so a completed "not found" query is distinguishable from
@@ -36,6 +38,9 @@ export default function InvoiceView() {
 
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePin, setDeletePin] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +74,24 @@ export default function InvoiceView() {
     } finally { setBusy(false); }
   };
 
+  const deleteInvoice = async () => {
+    setDeleting(true);
+    try {
+      await deleteInvoiceWithPin(invId, deletePin);
+      toast.show(`Invoice #${invoice.invoiceNumber} deleted.`, 'success');
+      navigate(`/party/${invoice.partyId}`, { replace: true });
+    } catch (error) {
+      if (error instanceof InvalidDeletePinError) {
+        toast.show('Incorrect owner PIN. Invoice was not deleted.', 'error');
+        setDeletePin('');
+      } else {
+        toast.show('Unable to delete this invoice. It may already be removed.', 'error');
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="page invoice-page">
       <div className="page-header">
@@ -84,6 +107,27 @@ export default function InvoiceView() {
         <div><span className="muted">Total Pieces</span><strong>{invoice.totalQuantity}</strong></div>
         <div><span className="muted">Grand Total</span><strong>{formatINR(invoice.grandTotal)}</strong></div>
       </div>
+
+      <div className="invoice-delete-area">
+        <Button variant="danger" full disabled={deleting} onClick={() => setDeleteOpen(true)}>Delete Invoice</Button>
+        <p className="hint">Deleting removes this invoice and its line items. Owner PIN required.</p>
+      </div>
+
+      {deleteOpen && (
+        <Modal
+          title="Confirm invoice deletion"
+          onClose={() => { if (!deleting) { setDeleteOpen(false); setDeletePin(''); } }}
+          footer={(
+            <div className="form-actions">
+              <Button variant="secondary" disabled={deleting} onClick={() => { setDeleteOpen(false); setDeletePin(''); }}>Cancel</Button>
+              <Button variant="danger" disabled={deleting || !deletePin} onClick={deleteInvoice}>{deleting ? 'Deleting…' : 'Delete permanently'}</Button>
+            </div>
+          )}
+        >
+          <div className="warning-box">This permanently deletes invoice #{invoice.invoiceNumber} and its item records. Enter the owner PIN to authorize this action.</div>
+          <Field label="Owner PIN" type="password" inputMode="numeric" autoComplete="current-password" value={deletePin} onChange={(event) => setDeletePin(event.target.value)} placeholder="Enter owner PIN" />
+        </Modal>
+      )}
 
       <div className="sticky-actions stack invoice-actions">
         <Button full large disabled={busy} onClick={() => share('pdf')}>Share as PDF</Button>

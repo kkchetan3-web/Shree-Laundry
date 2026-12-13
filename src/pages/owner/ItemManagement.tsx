@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/database';
 import { Button } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
+import { addCatalogItem } from '../../lib/dbHelpers';
 import type { LaundryItem } from '../../db/types';
 
 export default function ItemManagement() {
@@ -13,6 +14,7 @@ export default function ItemManagement() {
   const items = allItems.filter((item) => (item.catalog ?? 'resort') === catalog);
   const [edits, setEdits] = useState<Record<number, string>>({});
   const [active, setActive] = useState<Record<number, boolean>>({});
+  const [newDescription, setNewDescription] = useState('');
 
   const sorted = [...items].sort((a, b) => a.sequence - b.sequence);
   const descOf = (it: LaundryItem) =>
@@ -43,6 +45,21 @@ export default function ItemManagement() {
     await db.items.update(it.id!, { active: nv });
   };
 
+  const addItem = async () => {
+    try {
+      await addCatalogItem(catalog, newDescription);
+      setNewDescription('');
+      toast.show(`Added item to ${catalog === 'resort' ? 'resort' : 'client'} inventory. Set its party rates in Rate Management.`, 'success');
+    } catch (error) {
+      const message = error instanceof Error && error.message === 'ITEM_CATALOG_FULL'
+        ? 'All 29 item rows are in use. Deactivate or rename an existing item first.'
+        : error instanceof Error && error.message === 'DUPLICATE_ITEM_DESCRIPTION'
+          ? 'An item with that name already exists in this catalog.'
+          : 'Enter an item name up to 80 characters.';
+      toast.show(message, 'error');
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-header">
@@ -59,6 +76,10 @@ export default function ItemManagement() {
       </div>
 
       <p className="hint">{catalog === 'resort' ? '29 cash-memo rows · rows 24–29 are editable blanks.' : 'Client items and rates are independent from resort linen.'}</p>
+      <div className="catalog-add-row">
+        <input className="field-input" value={newDescription} maxLength={80} placeholder={catalog === 'resort' ? 'Add a resort linen item…' : 'Add a client apparel item…'} onChange={(event) => setNewDescription(event.target.value)} />
+        <Button disabled={!newDescription.trim()} onClick={addItem}>Add Item</Button>
+      </div>
       <section className="section">
         <div className="item-admin-list">
           {sorted.map((it, idx) => {

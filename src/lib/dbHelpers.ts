@@ -1,5 +1,6 @@
 import { db } from '../db/database';
 import type { BillingRow, InvoiceItem, Party, PartyType } from '../db/types';
+import { verifyPin } from './security';
 
 // Returns active items with the party's applicability and rate configuration.
 // Missing party-item configuration defaults to applicable for legacy records.
@@ -29,6 +30,48 @@ export async function getPartyRateRows(partyId: number): Promise<BillingRow[]> {
 // Billing shows only globally active items that apply to this party.
 export async function getBillingRows(partyId: number): Promise<BillingRow[]> {
   return (await getPartyRateRows(partyId)).filter((row) => row.applicable);
+}
+
+export async function addCatalogItem(catalog: PartyType, rawDescription: string): Promise<number> {
+  const description = rawDescription.trim();
+  if (!description || description.length > 80) throw new Error('INVALID_ITEM_DESCRIPTION');
+
+  return db.transaction('rw', db.items, db.parties, db.partyItems, db.rates, async () => {
+    const catalogItems = (await db.items.toArray()).filter(
+      (item) => (item.catalog ?? 'resort') === catalog
+    );
+    if (catalogItems.some((item) => item.description.trim().toLowerCase() === description.toLowerCase())) {
+      throw new Error('DUPLICATE_ITEM_DESCRIPTION');
+    }
+
+    const blank = catalogItems
+      .filter((item) => !item.description.trim())
+      .sort((a, b) => Number(b.active) - Number(a.active) || a.rowNumber - b.rowNumber)[0];
+    const occupiedRows = new Set(catalogItems.map((item) => item.rowNumber));
+    let rowNumber: number | undefined = blank?.rowNumber;
+    if (rowNumber == null) {
+      rowNumber = Array.from({ length: 29 }, (_, index) => index + 1).find((row) => !occupiedRows.has(row));
+    }
+    if (rowNumber == null) throw new Error('ITEM_CATALOG_FULL');
+
+    const sequence = blank?.sequence ?? Math.max(0, ...catalogItems.map((item) => item.sequence)) + 1;
+    let itemId: number;
+    if (blank?.id != null) {
+      await db.items.update(blank.id, { catalog, description, active: true });
+      itemId = blank.id;
+    } else {
+      itemId = await db.items.add({ catalog, rowNumber: rowNumber!, description, sequence, active: true });
+    }
+
+    if (blank) await db.rates.where('itemId').equals(itemId).delete();
+    const parties = (await db.parties.toArray()).filter((party) => party.type === catalog);
+    for (const party of parties) {
+      const existing = await db.partyItems.where('[partyId+itemId]').equals([party.id!, itemId]).first();
+      if (existing) await db.partyItems.update(existing.id!, { applicable: true });
+      else await db.partyItems.add({ partyId: party.id!, itemId, applicable: true });
+    }
+    return itemId;
+  });
 }
 
 // Add a party and give it default applicability for every active item so the
@@ -163,6 +206,26 @@ export async function createInvoice(params: {
     }));
     await db.invoiceItems.bulkAdd(lineRecords);
     return invId;
+  });
+}
+
+export class InvalidDeletePinError extends Error {
+  constructor() {
+    super('INVALID_DELETE_PIN');
+    this.name = 'InvalidDeletePinError';
+  }
+}
+
+export async function deleteInvoiceWithPin(invoiceId: number, pin: string): Promise<void> {
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new Error('INVALID_INVOICE_ID');
+  const settings = await db.settings.get('settings');
+  if (!settings || !(await verifyPin(pin, settings.pinHash))) throw new InvalidDeletePinError();
+
+  await db.transaction('rw', db.invoices, db.invoiceItems, async () => {
+    const invoice = await db.invoices.get(invoiceId);
+    if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+    await db.invoiceItems.where('invoiceId').equals(invoiceId).delete();
+    await db.invoices.delete(invoiceId);
   });
 }
 
@@ -344,7 +407,7 @@ export function validateBackupData(value: unknown): value is BackupData {
   const monthlyTotals = new Map<number, number>();
   const monthlyLineIds = new Set<number>();
   for (const line of monthlyBillItems) {
-    if (!isObject(line) || !isSafeId(line.id) || !isSafeId(line.billId) || !billIds.has(line.billId) || !isSafeId(line.itemId) || !itemIds.has(line.itemId) || typeof line.description !== 'string' || !Number.isSafeInteger(line.sequence) || !Array.isArray(line.dailyQuantities) || line.dailyQuantities.length !== 31 || !line.dailyQuantities.every((qty) => Number.isSafeInteger(qty) && Number(qty) >= 0) || !Number.isSafeInteger(line.totalQuantity) || Number(line.totalQuantity) !== line.dailyQuantities.reduce((sum, qty) => sum + Number(qty), 0) || !Number.isSafeInteger(line.rate) || Number(line.rate) < 0 || !Number.isSafeInteger(line.amount) || Number(line.amount) !== Number(line.totalQuantity) * Number(line.rate) || monthlyLineIds.has(line.id)) return false;
+    if (!isObject(line) || !isSafeId(line.id) || !isSafeId(line.billId) || !billIds.has(line.billId) || !isSafeId(line.itemId) || !itemIds.has(line.itemId) || (line.rowNumber !== undefined && (!Number.isSafeInteger(line.rowNumber) || Number(line.rowNumber) < 1 || Number(line.rowNumber) > 29)) || typeof line.description !== 'string' || !Number.isSafeInteger(line.sequence) || !Array.isArray(line.dailyQuantities) || line.dailyQuantities.length !== 31 || !line.dailyQuantities.every((qty) => Number.isSafeInteger(qty) && Number(qty) >= 0) || !Number.isSafeInteger(line.totalQuantity) || Number(line.totalQuantity) !== line.dailyQuantities.reduce((sum, qty) => sum + Number(qty), 0) || !Number.isSafeInteger(line.rate) || Number(line.rate) < 0 || !Number.isSafeInteger(line.amount) || Number(line.amount) !== Number(line.totalQuantity) * Number(line.rate) || monthlyLineIds.has(line.id)) return false;
     monthlyLineIds.add(line.id);
     monthlyTotals.set(line.billId, (monthlyTotals.get(line.billId) ?? 0) + Number(line.amount));
   }

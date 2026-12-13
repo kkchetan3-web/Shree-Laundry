@@ -92,6 +92,7 @@ export interface MonthlyBillItem {
   id?: number;
   billId: number;
   itemId: number;
+  rowNumber?: number; // physical row on the supplied 29-row landscape sheet
   description: string;
   sequence: number;
   dailyQuantities: number[]; // indexes 0–30 represent dates 1–31

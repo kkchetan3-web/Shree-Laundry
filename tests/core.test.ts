@@ -4,7 +4,10 @@ import { db } from '../src/db/database';
 import { ensureSeed, INITIAL_ITEMS } from '../src/db/seed';
 import {
   addParty,
+  addCatalogItem,
   createInvoice,
+  deleteInvoiceWithPin,
+  InvalidDeletePinError,
   DuplicateInvoiceError,
   exportBackup,
   getBillingRows,
@@ -17,7 +20,7 @@ import { formatINR, parseRupees, parseRupeesStrict, toPaise } from '../src/lib/m
 import { hashPin, isLegacyPinHash, verifyPin } from '../src/lib/security';
 import { normalizeQuantity, parseQuantityInput } from '../src/lib/quantity';
 import { formatIST } from '../src/lib/time';
-import { createMonthlyBill, getMonthlyBill, monthlyBillPdfBlob } from '../src/lib/monthlyBill';
+import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob } from '../src/lib/monthlyBill';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 
@@ -190,7 +193,14 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(stored?.items).toHaveLength(1);
     expect(stored?.items[0].dailyQuantities[1]).toBe(4); // Jan 2 in IST
     expect(stored?.items[0].totalQuantity).toBe(4);
+    expect(stored?.items[0].rowNumber).toBe(1);
     expect(stored?.bill.totalAmount).toBe(4 * 9999);
+
+    const decemberSheet = await createMonthlyBill(partyId, '2026-12');
+    const december = await getMonthlyBill(decemberSheet);
+    const duvet = december?.items.find((line) => line.itemId === itemIds[0]);
+    expect(duvet?.dailyQuantities[12]).toBe(3); // Dec 13 invoice is placed in date column 13.
+    expect(duvet?.rowNumber).toBe(1);
 
     const template = await readFile(new URL('../public/monthly-bill.pdf', import.meta.url));
     vi.stubGlobal('fetch', async () => new Response(template, { status: 200 }));
@@ -201,6 +211,35 @@ describe('core billing and data rules (IndexedDB)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+    await deleteMonthlyBill(secondSheet);
+    expect(await db.monthlyBills.get(secondSheet)).toBeUndefined();
+    expect(await db.monthlyBillItems.where('billId').equals(secondSheet).count()).toBe(0);
+    expect(await db.monthlyBills.get(firstSheet)).toBeDefined();
+  });
+
+  it('adds inventory items into the correct catalog and makes them available to matching parties', async () => {
+    const resortItemId = await addCatalogItem('resort', 'Pool robe');
+    const clientItemId = await addCatalogItem('client', 'Shorts');
+    const resortItem = await db.items.get(resortItemId);
+    const clientItem = await db.items.get(clientItemId);
+    expect(resortItem).toMatchObject({ catalog: 'resort', rowNumber: 24, description: 'Pool robe' });
+    expect(clientItem).toMatchObject({ catalog: 'client', rowNumber: 4, description: 'Shorts' });
+    expect((await getBillingRows(partyId)).some((row) => row.item.id === resortItemId)).toBe(true);
+    expect((await getBillingRows(otherPartyId)).some((row) => row.item.id === clientItemId)).toBe(true);
+  });
+
+  it('requires the owner PIN before permanently deleting invoice data', async () => {
+    const invoiceId = await createInvoice({
+      partyId,
+      invoiceNumber: 'DELETE-PIN-TEST',
+      invoiceTime: Date.UTC(2027, 2, 1),
+      lines: [{ itemId: itemIds[0], description: 'Test item', quantity: 1, rate: 100 }]
+    });
+    await expect(deleteInvoiceWithPin(invoiceId, 'wrong')).rejects.toBeInstanceOf(InvalidDeletePinError);
+    expect(await db.invoices.get(invoiceId)).toBeDefined();
+    await deleteInvoiceWithPin(invoiceId, '1234');
+    expect(await db.invoices.get(invoiceId)).toBeUndefined();
+    expect(await db.invoiceItems.where('invoiceId').equals(invoiceId).count()).toBe(0);
   });
 
   it('exports and restores a complete local backup', async () => {

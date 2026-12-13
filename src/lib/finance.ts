@@ -65,7 +65,7 @@ function createFinancialSnapshot(input: {
 }): FinancialSnapshot {
   const today = istDateKey(input.now);
   const partyMap = new Map(input.parties.filter((party) => party.id != null).map((party) => [party.id!, party]));
-  const confirmedInvoices = input.invoices.filter((invoice) => invoice.status === 'confirmed' && invoice.id != null);
+  const confirmedInvoices = input.invoices.filter((invoice) => invoice.status === 'confirmed' && invoice.deletedAt == null && invoice.id != null);
   const invoiceIds = new Set(confirmedInvoices.map((invoice) => invoice.id!));
   const seenRequestIds = new Set<string>();
   const validPayments: InvoicePayment[] = [];
@@ -107,6 +107,16 @@ function createFinancialSnapshot(input: {
     validPayments,
     invoiceById: new Map(financeInvoices.map((invoice) => [invoice.id!, invoice]))
   };
+}
+
+/** Full active invoice list for the payment confirmation checklist. */
+export function calculateAllInvoiceFinances(input: {
+  invoices: Invoice[];
+  payments: InvoicePayment[];
+  parties: Party[];
+  now?: number;
+}): FinanceInvoice[] {
+  return createFinancialSnapshot({ ...input, now: input.now ?? Date.now() }).financeInvoices;
 }
 
 /** Totals used by the directory, party screens, and the monthly dashboard. */

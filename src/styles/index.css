@@ -1369,3 +1369,66 @@ textarea.field-input {
 
 .invoice-number-edit { margin: 12px 0; }
 .invoice-number-edit .hint { margin: 6px 2px 0; }
+
+/* Corner feature menu on the home screen. */
+.home-header { position: relative; z-index: 20; }
+.home-menu-wrap { position: relative; flex: 0 0 auto; }
+.home-menu-toggle {
+  min-width: 58px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.home-menu-toggle > span:first-child { font-size: 23px; line-height: 1.1; }
+.home-menu-toggle-label { font-size: .68rem; font-weight: 700; }
+.home-menu-toggle:focus-visible, .home-menu-panel a:focus-visible { outline: 3px solid #f5c46c; outline-offset: 2px; }
+.home-menu-panel {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 30;
+  width: min(280px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(20, 45, 35, .2);
+}
+.home-menu-panel a { min-height: 46px; display: flex; align-items: center; padding: 10px 12px; border-radius: 9px; color: #183c2d; text-decoration: none; font-size: .94rem; font-weight: 650; }
+.home-menu-panel a:hover, .home-menu-panel a:active { background: #edf6f0; }
+.home-menu-panel .home-menu-admin { margin-top: 4px; border-top: 1px solid #e7eee9; border-radius: 0 0 9px 9px; color: #607068; }
+
+/* Payments checklist and recoverable invoice bin. */
+.payment-filters { margin: 12px 0; }
+.payment-filters.finance-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.payment-checklist-count { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; padding: 12px 15px; border-radius: 12px; background: #eaf4ed; color: #28513a; font-size: .9rem; }
+.payment-checklist-count strong { font-size: 1.1rem; }
+.payment-checklist-list { gap: 10px; }
+.payment-checklist-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px; border: 1px solid #e3ebe5; border-radius: 13px; background: #fff; box-shadow: var(--shadow); }
+.payment-checklist-row .finance-payment-check { margin-top: 1px; }
+.recycle-bin-list { display: flex; flex-direction: column; gap: 12px; }
+.recycle-bin-entry { padding: 15px; }
+.recycle-bin-entry p { margin: 8px 0 4px; color: #45594f; }
+.recycle-bin-entry small { color: #6c7972; line-height: 1.4; }
+.recycle-bin-total { font-weight: 750; color: #264f39; }
+.recycle-bin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.recycle-bin-actions .btn { flex: 1 1 150px; }
+.finance-calendar-switch { display: flex; gap: 7px; margin: 8px 0 13px; padding: 4px; border-radius: 10px; background: #edf3ef; }
+.finance-calendar-switch button { flex: 1; min-height: 42px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: #355347; font: inherit; font-size: .83rem; font-weight: 650; }
+.finance-calendar-switch button.active { background: #fff; color: #126442; box-shadow: 0 1px 5px #153d2d20; }
+@media (max-width: 420px) {
+  .payment-checklist-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .recycle-bin-actions .btn { flex-basis: 100%; }
+}

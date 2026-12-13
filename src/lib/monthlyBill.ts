@@ -47,7 +47,7 @@ export async function createMonthlyBill(partyId: number, month: string): Promise
   const from = Date.UTC(year, monthNumber - 1, 1) - IST_OFFSET_MS;
   const until = Date.UTC(year, monthNumber, 1) - IST_OFFSET_MS;
   const invoices = (await db.invoices.where('partyId').equals(partyId).toArray()).filter(
-    (invoice) => invoice.status === 'confirmed' && invoice.invoiceTime >= from && invoice.invoiceTime < until
+    (invoice) => invoice.status === 'confirmed' && invoice.deletedAt == null && invoice.invoiceTime >= from && invoice.invoiceTime < until
   );
   if (!invoices.length) throw new Error('NO_CONFIRMED_INVOICES');
 

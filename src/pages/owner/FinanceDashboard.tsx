@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/database';
 import { Button, Card, EmptyState } from '../../components/ui';
@@ -18,6 +18,14 @@ export default function FinanceDashboard() {
   const toast = useToast();
   const [month, setMonth] = useState(currentISTMonthKey());
   const [view, setView] = useState<'mtd' | 'month' | 'calendar'>('mtd');
+  const [calendarMode, setCalendarMode] = useState<'activity' | 'payments'>('activity');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedView = searchParams.get('view');
+  const requestedCalendar = searchParams.get('calendar') === 'payments' ? 'payments' : 'activity';
+  useEffect(() => {
+    if (requestedView === 'mtd' || requestedView === 'month' || requestedView === 'calendar') setView(requestedView);
+    setCalendarMode(requestedCalendar);
+  }, [requestedView, requestedCalendar]);
   const [selectedDate, setSelectedDate] = useState(currentISTDateKey());
   const [pendingInvoiceId, setPendingInvoiceId] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -72,6 +80,24 @@ export default function FinanceDashboard() {
     return Array.from(buckets.values()).sort((a, b) => a.partyName.localeCompare(b.partyName));
   }, [summary, records, periodEnd]);
 
+  const selectView = (next: 'mtd' | 'month' | 'calendar') => {
+    setView(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('view', next);
+    if (next !== 'calendar') params.delete('calendar');
+    else params.set('calendar', calendarMode);
+    setSearchParams(params, { replace: true });
+  };
+
+  const selectCalendarMode = (next: 'activity' | 'payments') => {
+    setCalendarMode(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('view', 'calendar');
+    if (next === 'payments') params.set('calendar', 'payments');
+    else params.delete('calendar');
+    setSearchParams(params, { replace: true });
+  };
+
   const changeMonth = (delta: number) => {
     const [year, m] = month.split('-').map(Number);
     const date = new Date(Date.UTC(year, m - 1 + delta, 1));
@@ -113,7 +139,7 @@ export default function FinanceDashboard() {
       </Card>
       <div className="finance-tabs" role="tablist" aria-label="Financial period">
         {([['mtd', 'Month to date'], ['month', 'Entire month'], ['calendar', 'Calendar']] as const).map(([key, label]) =>
-          <button key={key} role="tab" aria-selected={view === key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>{label}</button>
+          <button key={key} role="tab" aria-selected={view === key} className={view === key ? 'active' : ''} onClick={() => selectView(key)}>{label}</button>
         )}
       </div>
 
@@ -126,7 +152,11 @@ export default function FinanceDashboard() {
         </div>
 
         {view === 'calendar' && <Card className="finance-calendar-card">
-          <h2>{formatMonthKey(month)} activity</h2>
+          <h2>{formatMonthKey(month)} {calendarMode === 'payments' ? 'payments' : 'activity'}</h2>
+          <div className="finance-calendar-switch">
+            <button className={calendarMode === 'activity' ? 'active' : ''} onClick={() => selectCalendarMode('activity')}>Invoice & cash activity</button>
+            <button className={calendarMode === 'payments' ? 'active' : ''} onClick={() => selectCalendarMode('payments')}>Payment calendar</button>
+          </div>
           <div className="finance-calendar" role="grid" aria-label={`${formatMonthKey(month)} calendar`}>
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <div className="finance-weekday" key={day}>{day}</div>)}
             {Array.from({ length: firstWeekday }, (_, i) => <div className="finance-calendar-empty" key={`empty-${i}`} />)}
@@ -135,12 +165,12 @@ export default function FinanceDashboard() {
               const future = day.date > dateToday;
               return <button key={day.date} className={`finance-calendar-day ${selectedDate === day.date ? 'selected' : ''} ${future ? 'future' : ''}`} onClick={() => setSelectedDate(day.date)} aria-label={`${formatDateKey(day.date)}. Billed ${money(day.billed)}, received ${money(day.received)}`}>
                 <span>{i + 1}</span>
-                <small>B {money(day.billed)}</small>
+                {calendarMode === 'activity' && <small>B {money(day.billed)}</small>}
                 <small>R {money(day.received)}</small>
               </button>;
             })}
           </div>
-          <p className="muted">Tap a date to view invoices issued that day. Receipt totals are shown on the receipt date; future dates are never counted as received revenue.</p>
+          <p className="muted">{calendarMode === 'payments' ? 'Tap a date to see receipts recorded on that date.' : 'Tap a date to see invoices issued and payments received that day.'} Future dates are never counted as received revenue.</p>
         </Card>}
 
         {view !== 'calendar' && <Card className="finance-daily-card">
@@ -159,9 +189,9 @@ export default function FinanceDashboard() {
         </Card>
 
         <Card className="finance-history">
-          <h2>{view === 'calendar' ? `Invoice history · ${formatDateKey(selectedDate)}` : 'Invoice & payment history'}</h2>
-          <p className="muted">Use the checkbox only after payment is received. Checking records the remaining invoice balance as received today; unchecking reverses the checklist entry. Invoice details stay unchanged.</p>
-          {(() => {
+          <h2>{view === 'calendar' ? calendarMode === 'payments' ? `Payments received · ${formatDateKey(selectedDate)}` : `Invoice history · ${formatDateKey(selectedDate)}` : 'Invoice & payment history'}</h2>
+          <p className="muted">{view === 'calendar' && calendarMode === 'payments' ? 'Receipts are grouped by their actual receipt date.' : 'Use the checkbox only after payment is received. Checking records the remaining invoice balance as received today; unchecking reverses the checklist entry. Invoice details stay unchanged.'}</p>
+          {(view !== 'calendar' || calendarMode === 'activity') && (() => {
             const invoices = view === 'calendar' ? (selectedDay?.invoices ?? []) : summary.invoices.filter((invoice) => view !== 'mtd' || !isCurrentMonth || invoice.invoiceDate <= dateToday);
             return invoices.length === 0 ? <EmptyState message="No confirmed invoices for this selection." /> : <div className="finance-invoice-list">{invoices.map((invoice) => <div key={invoice.id} className="finance-invoice-row">
               <div className="finance-invoice-main"><strong>{invoice.invoiceNumber}</strong><span>{invoice.partyName} · {formatDateKey(invoice.invoiceDate)}</span></div>

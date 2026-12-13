@@ -3,6 +3,10 @@ import { Card } from '../../components/ui';
 
 const SECTIONS = [
   { to: '/owner/finance', label: 'Financial Dashboard', desc: 'Monthly billing, payments & outstanding balances' },
+  { to: '/owner/payments', label: 'Payment Confirmation', desc: 'Checklist of received and pending invoices' },
+  { to: '/owner/finance?view=calendar', label: 'Invoice & Cash Calendar', desc: 'Daily invoiced and received activity' },
+  { to: '/owner/finance?view=calendar&calendar=payments', label: 'Payment Calendar', desc: 'Daily receipts by date received' },
+  { to: '/owner/trash', label: 'Recycle Bin', desc: 'Restore or permanently remove deleted invoices' },
   { to: '/owner/business', label: 'Business Profile', desc: 'Name, proprietor, owner PIN' },
   { to: '/owner/parties', label: 'Resort & Client Management', desc: 'Add, edit, deactivate' },
   { to: '/owner/items', label: 'Item Management', desc: 'Separate resort linen and client apparel' },

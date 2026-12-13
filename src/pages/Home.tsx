@@ -5,7 +5,6 @@ import { db } from '../db/database';
 import { Button, Card, Modal, EmptyState } from '../components/ui';
 import PartyForm from '../components/PartyForm';
 import type { PartyType } from '../db/types';
-import FinancialSummary from '../components/FinancialSummary';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -14,6 +13,7 @@ export default function Home() {
 
   const [query, setQuery] = useState('');
   const [modalType, setModalType] = useState<PartyType | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const q = query.trim().toLowerCase();
   const filtered = parties.filter(
@@ -35,12 +35,27 @@ export default function Home() {
             <p className="brand-sub">Proprietor: {business?.proprietor ?? 'S. M. Dhargalkar'}</p>
           </div>
         </div>
-        <Link to="/owner" className="owner-btn" aria-label="Owner section">
-          Owner
-        </Link>
+        <div className="home-menu-wrap">
+          <button
+            type="button"
+            className="home-menu-toggle"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span aria-hidden="true">☰</span>
+            <span className="home-menu-toggle-label">Menu</span>
+          </button>
+          {menuOpen && <nav className="home-menu-panel" aria-label="App features">
+            <Link to="/owner/finance" onClick={() => setMenuOpen(false)}>Financial dashboard</Link>
+            <Link to="/owner/payments" onClick={() => setMenuOpen(false)}>Payment confirmation</Link>
+            <Link to="/owner/finance?view=calendar" onClick={() => setMenuOpen(false)}>Invoice calendar</Link>
+            <Link to={{ pathname: '/owner/finance', search: '?view=calendar&calendar=payments' }} onClick={() => setMenuOpen(false)}>Payment calendar</Link>
+            <Link to="/owner/trash" onClick={() => setMenuOpen(false)}>Recycle bin</Link>
+            <Link className="home-menu-admin" to="/owner" onClick={() => setMenuOpen(false)}>Owner section</Link>
+          </nav>}
+        </div>
       </header>
-
-      <FinancialSummary />
 
       <div className="search-wrap">
         <input

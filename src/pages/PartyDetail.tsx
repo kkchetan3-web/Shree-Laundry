@@ -17,7 +17,7 @@ export default function PartyDetail() {
   const party = useLiveQuery(() => (id ? db.parties.get(Number(id)) : undefined), [id]);
   const rows = useLiveQuery(() => (id ? getBillingRows(Number(id)) : []), [id]) ?? [];
   const invoices = useLiveQuery(
-    () => (id ? db.invoices.where('partyId').equals(Number(id)).reverse().toArray() : []),
+    async () => id ? (await db.invoices.where('partyId').equals(Number(id)).reverse().toArray()).filter((invoice) => invoice.deletedAt == null) : [],
     [id]
   );
 

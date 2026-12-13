@@ -64,6 +64,7 @@ export interface Invoice {
   grandTotal: number; // paise
   status: InvoiceStatus;
   createdAt: number;
+  deletedAt?: number; // Soft-deleted invoices remain in the recycle bin with their item/payment history intact.
 }
 
 // Line-item snapshot. description & rate are FROZEN at confirmation time so

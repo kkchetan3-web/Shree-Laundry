@@ -21,6 +21,8 @@ const RateManagement = lazy(() => import('./pages/owner/RateManagement'));
 const TemplateManagement = lazy(() => import('./pages/owner/TemplateManagement'));
 const DataManagement = lazy(() => import('./pages/owner/DataManagement'));
 const FinanceDashboard = lazy(() => import('./pages/owner/FinanceDashboard'));
+const PaymentConfirmation = lazy(() => import('./pages/owner/PaymentConfirmation'));
+const RecycleBin = lazy(() => import('./pages/owner/RecycleBin'));
 
 function OwnerRoute({ children }: { children: ReactNode }) {
   return <RequireOwner>{children}</RequireOwner>;
@@ -48,6 +50,8 @@ export default function App() {
               <Route path="/owner/template" element={<OwnerRoute><TemplateManagement /></OwnerRoute>} />
               <Route path="/owner/data" element={<OwnerRoute><DataManagement /></OwnerRoute>} />
               <Route path="/owner/finance" element={<OwnerRoute><FinanceDashboard /></OwnerRoute>} />
+              <Route path="/owner/payments" element={<OwnerRoute><PaymentConfirmation /></OwnerRoute>} />
+              <Route path="/owner/trash" element={<OwnerRoute><RecycleBin /></OwnerRoute>} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

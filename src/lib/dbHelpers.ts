@@ -248,6 +248,7 @@ export async function recordInvoicePayment(params: {
     }
     const invoice = await db.invoices.get(params.invoiceId);
     if (!invoice) throw new InvalidPaymentError('INVOICE_NOT_FOUND');
+    if (invoice.deletedAt != null) throw new InvalidPaymentError('INVOICE_IN_RECYCLE_BIN');
     if (invoice.status !== 'confirmed') throw new InvalidPaymentError('CANCELLED_INVOICE');
     const existing = (await db.payments.where('invoiceId').equals(invoice.id!).toArray()).filter((payment) => payment.reversedAt == null);
     const totalPaid = existing.reduce((sum, payment) => sum + payment.amount, 0);
@@ -272,6 +273,7 @@ export async function setInvoicePaymentChecklist(invoiceId: number, checked: boo
   await db.transaction('rw', db.invoices, db.payments, async () => {
     const invoice = await db.invoices.get(invoiceId);
     if (!invoice) throw new InvalidPaymentError('INVOICE_NOT_FOUND');
+    if (invoice.deletedAt != null) throw new InvalidPaymentError('INVOICE_IN_RECYCLE_BIN');
     if (invoice.status !== 'confirmed') throw new InvalidPaymentError('CANCELLED_INVOICE');
     const payments = await db.payments.where('invoiceId').equals(invoiceId).toArray();
     if (!checked) {
@@ -312,14 +314,44 @@ export class InvalidDeletePinError extends Error {
   }
 }
 
-export async function deleteInvoiceWithPin(invoiceId: number, pin: string): Promise<void> {
-  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new Error('INVALID_INVOICE_ID');
+async function requireValidOwnerPin(pin: string): Promise<void> {
   const settings = await db.settings.get('settings');
   if (!settings || !(await verifyPin(pin, settings.pinHash))) throw new InvalidDeletePinError();
+}
 
+/** Soft-delete into the recycle bin. Invoice lines and payments are retained. */
+export async function deleteInvoiceWithPin(invoiceId: number, pin: string): Promise<void> {
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new Error('INVALID_INVOICE_ID');
+  await requireValidOwnerPin(pin);
+  await db.transaction('rw', db.invoices, async () => {
+    const invoice = await db.invoices.get(invoiceId);
+    if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+    if (invoice.deletedAt != null) return;
+    await db.invoices.update(invoiceId, { deletedAt: Date.now() });
+  });
+}
+
+/** Restore a soft-deleted invoice without changing its snapshots or receipts. */
+export async function restoreInvoiceWithPin(invoiceId: number, pin: string): Promise<void> {
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new Error('INVALID_INVOICE_ID');
+  await requireValidOwnerPin(pin);
+  await db.transaction('rw', db.invoices, async () => {
+    const invoice = await db.invoices.get(invoiceId);
+    if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+    if (invoice.deletedAt == null) throw new Error('INVOICE_NOT_IN_RECYCLE_BIN');
+    const { deletedAt: _deletedAt, ...restored } = invoice;
+    await db.invoices.put(restored);
+  });
+}
+
+/** Permanently remove an invoice only after it is already in the recycle bin. */
+export async function permanentlyDeleteInvoiceWithPin(invoiceId: number, pin: string): Promise<void> {
+  if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) throw new Error('INVALID_INVOICE_ID');
+  await requireValidOwnerPin(pin);
   await db.transaction('rw', db.invoices, db.invoiceItems, db.payments, async () => {
     const invoice = await db.invoices.get(invoiceId);
     if (!invoice) throw new Error('INVOICE_NOT_FOUND');
+    if (invoice.deletedAt == null) throw new Error('INVOICE_NOT_IN_RECYCLE_BIN');
     await db.invoiceItems.where('invoiceId').equals(invoiceId).delete();
     await db.payments.where('invoiceId').equals(invoiceId).delete();
     await db.invoices.delete(invoiceId);
@@ -457,7 +489,7 @@ export function validateBackupData(value: unknown): value is BackupData {
   const invoiceIds = new Set<number>();
   const invoiceNumbers = new Set<string>();
   for (const inv of invoices) {
-    if (!isObject(inv) || !isSafeId(inv.id) || typeof inv.invoiceNumber !== 'string' || !inv.invoiceNumber.trim() || !isSafeId(inv.partyId) || !partyIds.has(inv.partyId) || !Number.isSafeInteger(inv.invoiceTime) || !Number.isSafeInteger(inv.totalQuantity) || Number(inv.totalQuantity) < 0 || !Number.isSafeInteger(inv.grandTotal) || Number(inv.grandTotal) < 0 || !['confirmed', 'cancelled'].includes(String(inv.status))) return false;
+    if (!isObject(inv) || !isSafeId(inv.id) || typeof inv.invoiceNumber !== 'string' || !inv.invoiceNumber.trim() || !isSafeId(inv.partyId) || !partyIds.has(inv.partyId) || !Number.isSafeInteger(inv.invoiceTime) || !Number.isSafeInteger(inv.totalQuantity) || Number(inv.totalQuantity) < 0 || !Number.isSafeInteger(inv.grandTotal) || Number(inv.grandTotal) < 0 || (inv.deletedAt !== undefined && !Number.isSafeInteger(inv.deletedAt)) || !['confirmed', 'cancelled'].includes(String(inv.status))) return false;
     const partyInvoiceKey = `${inv.partyId}:${inv.invoiceNumber}`;
     if (invoiceIds.has(inv.id) || invoiceNumbers.has(partyInvoiceKey)) return false;
     invoiceIds.add(inv.id);

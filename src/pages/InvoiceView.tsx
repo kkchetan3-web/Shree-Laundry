@@ -66,6 +66,7 @@ export default function InvoiceView() {
 
   if (!invoiceResult) return <Spinner label="Loading invoice…" />;
   if (!invoice) return <div className="page"><EmptyState message="Invoice not found." /><Link className="back-link" to="/">← Back to Home</Link></div>;
+  if (invoice.deletedAt != null) return <div className="page"><div className="page-header"><h1>Invoice #{invoice.invoiceNumber} is in the recycle bin</h1><p className="muted">This invoice is hidden from normal billing and financial summaries until restored.</p></div><Link className="back-link" to="/owner/trash">Open recycle bin</Link><Link className="back-link" to="/">← Back to Home</Link></div>;
   if (!partyResult || !rawLines) return <Spinner label="Loading invoice details…" />;
   if (!party) return <div className="page"><EmptyState message="The customer record for this invoice is missing." /><Link className="back-link" to="/">← Back to Home</Link></div>;
   if (!input) return <Spinner label="Preparing invoice…" />;
@@ -163,7 +164,7 @@ export default function InvoiceView() {
 
       <div className="invoice-delete-area">
         <Button variant="danger" full disabled={deleting} onClick={() => setDeleteOpen(true)}>Delete Invoice</Button>
-        <p className="hint">Deleting removes this invoice and its line items. Owner PIN required.</p>
+        <p className="hint">The invoice will move to the recycle bin and can be restored later. Owner PIN required.</p>
       </div>
 
       {deleteOpen && (
@@ -173,11 +174,11 @@ export default function InvoiceView() {
           footer={(
             <div className="form-actions">
               <Button variant="secondary" disabled={deleting} onClick={() => { setDeleteOpen(false); setDeletePin(''); }}>Cancel</Button>
-              <Button variant="danger" disabled={deleting || !deletePin} onClick={deleteInvoice}>{deleting ? 'Deleting…' : 'Delete permanently'}</Button>
+              <Button variant="danger" disabled={deleting || !deletePin} onClick={deleteInvoice}>{deleting ? 'Moving…' : 'Move to recycle bin'}</Button>
             </div>
           )}
         >
-          <div className="warning-box">This permanently deletes invoice #{invoice.invoiceNumber} and its item records. Enter the owner PIN to authorize this action.</div>
+          <div className="warning-box">Invoice #{invoice.invoiceNumber} and its payment history will be kept in the recycle bin, where it can be restored. Enter the owner PIN to continue.</div>
           <Field label="Owner PIN" type="password" inputMode="numeric" autoComplete="current-password" value={deletePin} onChange={(event) => setDeletePin(event.target.value)} placeholder="Enter owner PIN" />
         </Modal>
       )}

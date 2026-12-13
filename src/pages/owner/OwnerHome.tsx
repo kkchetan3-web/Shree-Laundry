@@ -4,7 +4,7 @@ import { Card } from '../../components/ui';
 const SECTIONS = [
   { to: '/owner/business', label: 'Business Profile', desc: 'Name, proprietor, owner PIN' },
   { to: '/owner/parties', label: 'Resort & Client Management', desc: 'Add, edit, deactivate' },
-  { to: '/owner/items', label: 'Item Management', desc: '29 cash-memo item rows' },
+  { to: '/owner/items', label: 'Item Management', desc: 'Separate resort linen and client apparel' },
   { to: '/owner/rates', label: 'Rate Management', desc: 'Set per-party rates' },
   { to: '/owner/template', label: 'Invoice Template', desc: 'Upload cash-memo image' },
   { to: '/owner/data', label: 'Data Management', desc: 'Backup & restore' }

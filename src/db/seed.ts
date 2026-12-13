@@ -5,6 +5,8 @@ import type { InvoiceTemplate, LaundryItem } from './types';
 // The 29 cash-memo rows. Spellings are preserved EXACTLY as supplied by the
 // business owner, including "Shier curtain" (row 17). Rows 24-29 are blank,
 // editable slots.
+export const INITIAL_CLIENT_ITEMS = ['T-shirt', 'Shirt', 'Pants'];
+
 export const INITIAL_ITEMS: string[] = [
   'Duvet cover single',
   'Duvet cover double',
@@ -86,6 +88,29 @@ async function runSeed(): Promise<void> {
       active: true
     }));
     await db.items.bulkAdd(rows);
+  }
+
+  // Client apparel lives in its own catalog; rates and applicability remain
+  // per-party and are never shared with resort linen items.
+  const clientItems = await db.items.where('catalog').equals('client').toArray();
+  if (clientItems.length === 0) {
+    await db.items.bulkAdd(INITIAL_CLIENT_ITEMS.map((description, i) => ({
+      catalog: 'client' as const,
+      rowNumber: i + 1,
+      description,
+      sequence: i + 1,
+      active: true
+    })));
+  }
+  const parties = await db.parties.toArray();
+  for (const party of parties) {
+    const catalogItems = (await db.items.toArray()).filter(
+      (item) => item.active && (item.catalog ?? 'resort') === party.type
+    );
+    for (const item of catalogItems) {
+      const existing = await db.partyItems.where('[partyId+itemId]').equals([party.id!, item.id!]).first();
+      if (!existing) await db.partyItems.add({ partyId: party.id!, itemId: item.id!, applicable: true });
+    }
   }
 
   // Owner settings (default PIN 1234, must be changed by owner)

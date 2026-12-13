@@ -61,10 +61,13 @@ export default function Home() {
         ) : (
           <div className="card-list">
             {resorts.map((r) => (
-              <Card key={r.id} onClick={() => navigate(`/party/${r.id}`)}>
-                <div className="card-main">{r.name}</div>
-                {r.contactPerson && <div className="card-sub">{r.contactPerson}</div>}
-                {r.mobile && <div className="card-sub">{r.mobile}</div>}
+              <Card key={r.id} className="party-card resort-card" onClick={() => navigate(`/party/${r.id}`)}>
+                <span className="party-badge resort-badge" aria-hidden="true">R</span>
+                <div className="party-card-copy">
+                  <div className="card-row"><span className="card-main">{r.name}</span><span className="party-open">Open →</span></div>
+                  <div className="card-sub">{r.contactPerson || r.mobile || 'Resort billing & monthly sheets'}</div>
+                  {r.contactPerson && r.mobile && <div className="card-sub">{r.mobile}</div>}
+                </div>
               </Card>
             ))}
           </div>
@@ -83,10 +86,13 @@ export default function Home() {
         ) : (
           <div className="card-list">
             {clients.map((c) => (
-              <Card key={c.id} onClick={() => navigate(`/party/${c.id}`)}>
-                <div className="card-main">{c.name}</div>
-                {c.contactPerson && <div className="card-sub">{c.contactPerson}</div>}
-                {c.mobile && <div className="card-sub">{c.mobile}</div>}
+              <Card key={c.id} className="party-card client-card" onClick={() => navigate(`/party/${c.id}`)}>
+                <span className="party-badge client-badge" aria-hidden="true">C</span>
+                <div className="party-card-copy">
+                  <div className="card-row"><span className="card-main">{c.name}</span><span className="party-open">Open →</span></div>
+                  <div className="card-sub">{c.contactPerson || c.mobile || 'Apparel billing'}</div>
+                  {c.contactPerson && c.mobile && <div className="card-sub">{c.mobile}</div>}
+                </div>
               </Card>
             ))}
           </div>

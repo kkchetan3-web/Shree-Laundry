@@ -8,7 +8,9 @@ import type {
   Invoice,
   InvoiceItem,
   InvoiceTemplate,
-  OwnerSettings
+  OwnerSettings,
+  MonthlyBill,
+  MonthlyBillItem
 } from './types';
 
 export class ShreeDB extends Dexie {
@@ -21,6 +23,8 @@ export class ShreeDB extends Dexie {
   invoiceItems!: Table<InvoiceItem, number>;
   templates!: Table<InvoiceTemplate, string>;
   settings!: Table<OwnerSettings, string>;
+  monthlyBills!: Table<MonthlyBill, number>;
+  monthlyBillItems!: Table<MonthlyBillItem, number>;
 
   constructor() {
     super('shree-laundry');
@@ -35,6 +39,25 @@ export class ShreeDB extends Dexie {
       templates: 'id',
       settings: 'id'
     });
+    this.version(2)
+      .stores({
+        business: 'id',
+        parties: '++id, type, status, name',
+        items: '++id, catalog, rowNumber, sequence, active',
+        partyItems: '++id, partyId, itemId, [partyId+itemId]',
+        rates: '++id, partyId, itemId, [partyId+itemId]',
+        invoices: '++id, invoiceNumber, partyId, status, invoiceTime',
+        invoiceItems: '++id, invoiceId, itemId',
+        templates: 'id',
+        settings: 'id',
+        monthlyBills: '++id, partyId, month, createdAt',
+        monthlyBillItems: '++id, billId, itemId'
+      })
+      .upgrade(async (tx) => {
+        await tx.table('items').toCollection().modify((item: LaundryItem) => {
+          item.catalog = 'resort';
+        });
+      });
   }
 }
 

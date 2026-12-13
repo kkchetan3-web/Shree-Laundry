@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../src/db/database';
 import { ensureSeed, INITIAL_ITEMS } from '../src/db/seed';
 import {
@@ -17,6 +17,9 @@ import { formatINR, parseRupees, parseRupeesStrict, toPaise } from '../src/lib/m
 import { hashPin, isLegacyPinHash, verifyPin } from '../src/lib/security';
 import { normalizeQuantity, parseQuantityInput } from '../src/lib/quantity';
 import { formatIST } from '../src/lib/time';
+import { createMonthlyBill, getMonthlyBill, monthlyBillPdfBlob } from '../src/lib/monthlyBill';
+import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 
 let partyId: number;
 let otherPartyId: number;
@@ -39,7 +42,7 @@ describe('core billing and data rules (IndexedDB)', () => {
       status: 'active',
       createdAt: Date.now()
     });
-    itemIds = (await db.items.orderBy('sequence').toArray()).map((item) => item.id!);
+    itemIds = (await db.items.orderBy('sequence').toArray()).filter((item) => (item.catalog ?? 'resort') === 'resort').map((item) => item.id!);
   });
 
   afterAll(() => {
@@ -47,7 +50,7 @@ describe('core billing and data rules (IndexedDB)', () => {
   });
 
   it('seeds the 29 cash-memo rows exactly, leaving rows 24–29 blank', async () => {
-    const items = await db.items.orderBy('sequence').toArray();
+    const items = (await db.items.orderBy('sequence').toArray()).filter((item) => (item.catalog ?? 'resort') === 'resort');
     expect(items).toHaveLength(29);
     expect(items.map((item) => item.description)).toEqual(INITIAL_ITEMS);
     expect(items.slice(23).map((item) => item.description)).toEqual(['', '', '', '', '', '']);
@@ -97,9 +100,13 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(rows.find((row) => row.item.id === itemIds[0])?.rate).toBe(1250);
     expect(rows.find((row) => row.item.id === itemIds[2])?.rate).toBeNull();
 
-    await db.rates.add({ partyId: otherPartyId, itemId: itemIds[0], rate: 2300, status: 'active', updatedAt: Date.now() });
+    const clientItem = await db.items.where('catalog').equals('client').first();
+    expect(clientItem).toBeDefined();
+    await db.rates.add({ partyId: otherPartyId, itemId: clientItem!.id!, rate: 2300, status: 'active', updatedAt: Date.now() });
     const otherRows = await getPartyRateRows(otherPartyId);
-    expect(otherRows.find((row) => row.item.id === itemIds[0])?.rate).toBe(2300);
+    expect(otherRows).toHaveLength(3);
+    expect(otherRows.find((row) => row.item.id === clientItem!.id)?.rate).toBe(2300);
+    expect(otherRows.find((row) => row.item.id === itemIds[0])).toBeUndefined();
     expect(rows.find((row) => row.item.id === itemIds[0])?.rate).toBe(1250);
   });
 
@@ -162,6 +169,38 @@ describe('core billing and data rules (IndexedDB)', () => {
     const history = await db.invoices.where('partyId').equals(partyId).reverse().toArray();
     expect(history.map((invoice) => invoice.invoiceNumber)).toContain('MANUAL-001');
     expect(history.map((invoice) => invoice.invoiceNumber)).toContain('LARGE-001');
+  });
+
+  it('keeps resort and client catalogs separate and creates repeatable daily monthly sheets', async () => {
+    const clientRows = await getBillingRows(otherPartyId);
+    expect(clientRows.map((row) => row.item.description)).toEqual(['T-shirt', 'Shirt', 'Pants']);
+    expect(clientRows.some((row) => row.item.id === itemIds[0])).toBe(false);
+    expect((await getBillingRows(partyId)).some((row) => row.item.description === 'T-shirt')).toBe(false);
+
+    await createInvoice({
+      partyId,
+      invoiceNumber: 'MONTHLY-TEST-001',
+      invoiceTime: Date.UTC(2027, 0, 1, 20, 0),
+      lines: [{ itemId: itemIds[0], description: 'Duvet cover single', quantity: 4, rate: 1250 }]
+    });
+    const firstSheet = await createMonthlyBill(partyId, '2027-01');
+    const secondSheet = await createMonthlyBill(partyId, '2027-01');
+    expect(firstSheet).not.toBe(secondSheet);
+    const stored = await getMonthlyBill(firstSheet);
+    expect(stored?.items).toHaveLength(1);
+    expect(stored?.items[0].dailyQuantities[1]).toBe(4); // Jan 2 in IST
+    expect(stored?.items[0].totalQuantity).toBe(4);
+    expect(stored?.bill.totalAmount).toBe(4 * 9999);
+
+    const template = await readFile(new URL('../public/monthly-bill.pdf', import.meta.url));
+    vi.stubGlobal('fetch', async () => new Response(template, { status: 200 }));
+    try {
+      const pdfBlob = await monthlyBillPdfBlob(firstSheet);
+      const pdf = await PDFDocument.load(await pdfBlob.arrayBuffer());
+      expect(pdf.getPages()).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('exports and restores a complete local backup', async () => {

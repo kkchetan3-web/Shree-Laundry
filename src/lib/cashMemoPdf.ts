@@ -77,7 +77,7 @@ export function buildCashMemoValues(input: RenderInput): CashMemoValues {
       baseline: CASH_MEMO_ROW_BASELINES[rowNumber - 1],
       // The PDF already prints descriptions in rows 1–23; the remaining
       // six memo rows are blank and use owner-entered item names.
-      description: rowNumber >= 24 ? line.description : undefined,
+      description: input.party.type === 'client' || rowNumber >= 24 ? line.description : undefined,
       rate: formatINRPlain(line.rate),
       quantity: String(line.quantity),
       amount: formatINRPlain(line.quantity * line.rate)
@@ -111,7 +111,7 @@ function fitText(
   ctx.fillText(text, x, y, maxWidth);
 }
 
-function drawCashMemoValues(ctx: CanvasRenderingContext2D, values: CashMemoValues): void {
+function drawCashMemoValues(ctx: CanvasRenderingContext2D, values: CashMemoValues, partyType: Party['type']): void {
   ctx.save();
   ctx.fillStyle = '#172033';
   ctx.textBaseline = 'alphabetic';
@@ -129,6 +129,30 @@ function drawCashMemoValues(ctx: CanvasRenderingContext2D, values: CashMemoValue
 
   // The memo's "To" line is the recipient/resort field.
   fitText(ctx, values.partyName, 72, 138, 470);
+
+  // The printed linen descriptions belong only to resort invoices. Clear that
+  // column for client apparel invoices so no preprinted linen names are shown.
+  if (partyType === 'client') {
+    const left = 56;
+    const right = 348;
+    for (const baseline of CASH_MEMO_ROW_BASELINES) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(left, baseline - 9, right - left, 18);
+    }
+    // Restore the horizontal rules through the description column after
+    // clearing its preprinted linen names. Keep serial numbers and columns.
+    ctx.strokeStyle = '#46556d';
+    ctx.lineWidth = 0.6;
+    for (const baseline of CASH_MEMO_ROW_BASELINES) {
+      for (const edge of [baseline - 9.3, baseline + 9.3]) {
+        ctx.beginPath();
+        ctx.moveTo(left, edge);
+        ctx.lineTo(right, edge);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#172033';
+  }
 
   for (const row of values.rows) {
     if (row.description) {
@@ -151,7 +175,7 @@ async function makeOverlayPng(input: RenderInput): Promise<Uint8Array> {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('CANVAS_UNAVAILABLE');
   ctx.scale(OVERLAY_SCALE, OVERLAY_SCALE);
-  drawCashMemoValues(ctx, buildCashMemoValues(input));
+  drawCashMemoValues(ctx, buildCashMemoValues(input), input.party.type);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((result) => {
@@ -194,7 +218,7 @@ export async function renderInvoiceCanvas(input: RenderInput): Promise<HTMLCanva
     await page.render({ canvas, canvasContext: ctx, viewport }).promise;
     ctx.save();
     ctx.scale(RENDER_SCALE, RENDER_SCALE);
-    drawCashMemoValues(ctx, buildCashMemoValues(input));
+    drawCashMemoValues(ctx, buildCashMemoValues(input), input.party.type);
     ctx.restore();
     return canvas;
   } finally {

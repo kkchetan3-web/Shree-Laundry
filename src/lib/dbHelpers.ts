@@ -4,7 +4,11 @@ import type { BillingRow, InvoiceItem, Party, PartyType } from '../db/types';
 // Returns active items with the party's applicability and rate configuration.
 // Missing party-item configuration defaults to applicable for legacy records.
 export async function getPartyRateRows(partyId: number): Promise<BillingRow[]> {
-  const allItems = await db.items.orderBy('sequence').toArray();
+  const party = await db.parties.get(partyId);
+  if (!party) return [];
+  const allItems = (await db.items.orderBy('sequence').toArray()).filter(
+    (item) => (item.catalog ?? 'resort') === party.type
+  );
   const partyItems = await db.partyItems.where('partyId').equals(partyId).toArray();
   const paMap = new Map(partyItems.map((p) => [p.itemId, p]));
   const rates = await db.rates.where('partyId').equals(partyId).toArray();
@@ -34,7 +38,9 @@ export async function addParty(party: Party): Promise<number> {
     const id = await db.parties.add({ ...party, createdAt: Date.now() });
     // IndexedDB keys do not support boolean values; filter the indexed table
     // contents in memory instead of querying the boolean field as a key.
-    const activeItems = (await db.items.toArray()).filter((item) => item.active);
+    const activeItems = (await db.items.toArray()).filter(
+      (item) => item.active && (item.catalog ?? 'resort') === party.type
+    );
     await db.partyItems.bulkAdd(
       activeItems.map((it) => ({
         partyId: id,
@@ -176,6 +182,8 @@ export interface BackupData {
   invoiceItems: unknown[];
   templates: unknown[];
   settings: unknown[];
+  monthlyBills?: unknown[];
+  monthlyBillItems?: unknown[];
 }
 
 export class InvalidBackupError extends Error {
@@ -195,12 +203,13 @@ function isSafeId(value: unknown): value is number {
 
 /** Validate backup structure and cross-table references before any data is cleared. */
 export function validateBackupData(value: unknown): value is BackupData {
-  if (!isObject(value) || value.version !== 1 || !Number.isFinite(value.exportedAt)) return false;
+  if (!isObject(value) || ![1, 2].includes(Number(value.version)) || !Number.isFinite(value.exportedAt)) return false;
   const arrayKeys = [
     'business', 'parties', 'items', 'partyItems', 'rates',
     'invoices', 'invoiceItems', 'templates', 'settings'
   ] as const;
   if (!arrayKeys.every((key) => Array.isArray(value[key]))) return false;
+  if (value.version === 2 && (!Array.isArray(value.monthlyBills) || !Array.isArray(value.monthlyBillItems))) return false;
 
   const business = value.business as unknown[];
   const parties = value.parties as unknown[];
@@ -212,7 +221,7 @@ export function validateBackupData(value: unknown): value is BackupData {
   const templates = value.templates as unknown[];
   const settings = value.settings as unknown[];
 
-  if (business.length !== 1 || settings.length !== 1 || templates.length !== 1 || items.length !== 29) return false;
+  if (business.length !== 1 || settings.length !== 1 || templates.length !== 1 || items.length < 29) return false;
   const biz = business[0];
   const setting = settings[0];
   if (!isObject(biz) || biz.id !== 'business' || typeof biz.name !== 'string' || typeof biz.proprietor !== 'string') return false;
@@ -225,12 +234,13 @@ export function validateBackupData(value: unknown): value is BackupData {
     partyIds.add(p.id);
   }
   const itemIds = new Set<number>();
-  const rowNumbers = new Set<number>();
+  const rowNumbers = new Set<string>();
   for (const i of items) {
-    if (!isObject(i) || !isSafeId(i.id) || !Number.isSafeInteger(i.rowNumber) || Number(i.rowNumber) < 1 || Number(i.rowNumber) > 29 || typeof i.description !== 'string' || !Number.isSafeInteger(i.sequence) || typeof i.active !== 'boolean') return false;
-    if (itemIds.has(i.id) || rowNumbers.has(Number(i.rowNumber))) return false;
+    if (!isObject(i) || !isSafeId(i.id) || !Number.isSafeInteger(i.rowNumber) || Number(i.rowNumber) < 1 || Number(i.rowNumber) > 29 || typeof i.description !== 'string' || !Number.isSafeInteger(i.sequence) || typeof i.active !== 'boolean' || (i.catalog !== undefined && !['resort', 'client'].includes(String(i.catalog)))) return false;
+    const rowKey = `${i.catalog === 'client' ? 'client' : 'resort'}:${i.rowNumber}`;
+    if (itemIds.has(i.id) || rowNumbers.has(rowKey)) return false;
     itemIds.add(i.id);
-    rowNumbers.add(Number(i.rowNumber));
+    rowNumbers.add(rowKey);
   }
   const partyItemKeys = new Set<string>();
   for (const pi of partyItems) {
@@ -322,11 +332,31 @@ export function validateBackupData(value: unknown): value is BackupData {
     (typeof template.imageData !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,/i.test(template.imageData))
   ) return false;
 
+  const monthlyBills = Array.isArray(value.monthlyBills) ? value.monthlyBills : [];
+  const monthlyBillItems = Array.isArray(value.monthlyBillItems) ? value.monthlyBillItems : [];
+  const billIds = new Set<number>();
+  for (const bill of monthlyBills) {
+    if (!isObject(bill) || !isSafeId(bill.id) || !isSafeId(bill.partyId) || !partyIds.has(bill.partyId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(bill.month)) || !Number.isSafeInteger(bill.createdAt) || !Number.isSafeInteger(bill.totalAmount) || Number(bill.totalAmount) < 0) return false;
+    const owner = parties.find((p) => isObject(p) && p.id === bill.partyId);
+    if (!isObject(owner) || owner.type !== 'resort' || billIds.has(bill.id)) return false;
+    billIds.add(bill.id);
+  }
+  const monthlyTotals = new Map<number, number>();
+  const monthlyLineIds = new Set<number>();
+  for (const line of monthlyBillItems) {
+    if (!isObject(line) || !isSafeId(line.id) || !isSafeId(line.billId) || !billIds.has(line.billId) || !isSafeId(line.itemId) || !itemIds.has(line.itemId) || typeof line.description !== 'string' || !Number.isSafeInteger(line.sequence) || !Array.isArray(line.dailyQuantities) || line.dailyQuantities.length !== 31 || !line.dailyQuantities.every((qty) => Number.isSafeInteger(qty) && Number(qty) >= 0) || !Number.isSafeInteger(line.totalQuantity) || Number(line.totalQuantity) !== line.dailyQuantities.reduce((sum, qty) => sum + Number(qty), 0) || !Number.isSafeInteger(line.rate) || Number(line.rate) < 0 || !Number.isSafeInteger(line.amount) || Number(line.amount) !== Number(line.totalQuantity) * Number(line.rate) || monthlyLineIds.has(line.id)) return false;
+    monthlyLineIds.add(line.id);
+    monthlyTotals.set(line.billId, (monthlyTotals.get(line.billId) ?? 0) + Number(line.amount));
+  }
+  for (const bill of monthlyBills as Record<string, unknown>[]) {
+    if ((monthlyTotals.get(bill.id as number) ?? 0) !== bill.totalAmount) return false;
+  }
+
   return true;
 }
 
 export async function exportBackup(): Promise<BackupData> {
-  const [business, parties, items, partyItems, rates, invoices, invoiceItems, templates, settings] =
+  const [business, parties, items, partyItems, rates, invoices, invoiceItems, templates, settings, monthlyBills, monthlyBillItems] =
     await Promise.all([
       db.business.toArray(),
       db.parties.toArray(),
@@ -336,10 +366,12 @@ export async function exportBackup(): Promise<BackupData> {
       db.invoices.toArray(),
       db.invoiceItems.toArray(),
       db.templates.toArray(),
-      db.settings.toArray()
+      db.settings.toArray(),
+      db.monthlyBills.toArray(),
+      db.monthlyBillItems.toArray()
     ]);
   return {
-    version: 1,
+    version: 2,
     exportedAt: Date.now(),
     business,
     parties,
@@ -349,7 +381,9 @@ export async function exportBackup(): Promise<BackupData> {
     invoices,
     invoiceItems,
     templates,
-    settings
+    settings,
+    monthlyBills,
+    monthlyBillItems
   };
 }
 
@@ -369,7 +403,9 @@ export async function restoreBackup(data: BackupData): Promise<void> {
       db.invoices,
       db.invoiceItems,
       db.templates,
-      db.settings
+      db.settings,
+      db.monthlyBills,
+      db.monthlyBillItems
     ],
     async () => {
       await Promise.all([
@@ -381,7 +417,9 @@ export async function restoreBackup(data: BackupData): Promise<void> {
         db.invoices.clear(),
         db.invoiceItems.clear(),
         db.templates.clear(),
-        db.settings.clear()
+        db.settings.clear(),
+        db.monthlyBills.clear(),
+        db.monthlyBillItems.clear()
       ]);
       await db.business.bulkPut(data.business as any);
       await db.parties.bulkPut(data.parties as any);
@@ -392,6 +430,8 @@ export async function restoreBackup(data: BackupData): Promise<void> {
       await db.invoiceItems.bulkPut(data.invoiceItems as any);
       await db.templates.bulkPut(data.templates as any);
       await db.settings.bulkPut(data.settings as any);
+      if (data.monthlyBills?.length) await db.monthlyBills.bulkPut(data.monthlyBills as any);
+      if (data.monthlyBillItems?.length) await db.monthlyBillItems.bulkPut(data.monthlyBillItems as any);
     }
   );
 }

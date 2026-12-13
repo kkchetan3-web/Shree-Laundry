@@ -142,8 +142,18 @@ export default function PartyDetail() {
         </Button>
       </div>
 
+      {party.type === 'resort' && (
+        <section className="section monthly-promo">
+          <div>
+            <h2 className="section-title">Monthly resort bill</h2>
+            <p className="muted">Collect daily quantities from confirmed invoices into the 1–31 bill sheet.</p>
+          </div>
+          <Link className="btn btn-secondary btn-full" to={`/party/${partyId}/monthly`}>Open Monthly Sheets →</Link>
+        </section>
+      )}
+
       <section className="section">
-        <h2 className="section-title">Invoice History</h2>
+        <h2 className="section-title">{party.type === 'resort' ? 'Resort Invoice History' : 'Invoice History'}</h2>
         {!invoices || invoices.length === 0 ? (
           <EmptyState message="No invoices yet for this party." />
         ) : (

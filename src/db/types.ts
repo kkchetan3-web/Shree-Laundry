@@ -7,6 +7,7 @@
 export type PartyType = 'resort' | 'client';
 export type ActiveStatus = 'active' | 'inactive';
 export type InvoiceStatus = 'confirmed' | 'cancelled';
+export type ItemCatalog = PartyType;
 
 export interface Business {
   id: string; // always 'business' (single record)
@@ -31,6 +32,7 @@ export interface Party {
 
 export interface LaundryItem {
   id?: number;
+  catalog?: ItemCatalog; // Missing values in legacy backups/databases mean resort.
   rowNumber: number; // 1..29 (cash memo row)
   description: string; // '' for the 6 blank editable rows
   sequence: number; // display order
@@ -76,6 +78,26 @@ export interface InvoiceItem {
   amount: number; // paise (historical)
   sequence: number;
   rowNumber?: number; // fixed printed row on the physical cash memo
+}
+
+export interface MonthlyBill {
+  id?: number;
+  partyId: number;
+  month: string; // YYYY-MM in IST
+  createdAt: number;
+  totalAmount: number;
+}
+
+export interface MonthlyBillItem {
+  id?: number;
+  billId: number;
+  itemId: number;
+  description: string;
+  sequence: number;
+  dailyQuantities: number[]; // indexes 0–30 represent dates 1–31
+  totalQuantity: number;
+  rate: number;
+  amount: number;
 }
 
 export interface TemplateField {

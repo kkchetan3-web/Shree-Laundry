@@ -11,6 +11,7 @@ import Home from './pages/Home';
 const PartyDetail = lazy(() => import('./pages/PartyDetail'));
 const InvoiceConfirm = lazy(() => import('./pages/InvoiceConfirm'));
 const InvoiceView = lazy(() => import('./pages/InvoiceView'));
+const MonthlyBilling = lazy(() => import('./pages/MonthlyBilling'));
 const RequireOwner = lazy(() => import('./pages/owner/RequireOwner'));
 const OwnerHome = lazy(() => import('./pages/owner/OwnerHome'));
 const BusinessProfile = lazy(() => import('./pages/owner/BusinessProfile'));
@@ -36,6 +37,7 @@ export default function App() {
               <Route path="/party/:id" element={<PartyDetail />} />
               <Route path="/party/:id/confirm" element={<InvoiceConfirm />} />
               <Route path="/invoice/:id" element={<InvoiceView />} />
+              <Route path="/party/:id/monthly" element={<MonthlyBilling />} />
 
               <Route path="/owner" element={<OwnerRoute><OwnerHome /></OwnerRoute>} />
               <Route path="/owner/business" element={<OwnerRoute><BusinessProfile /></OwnerRoute>} />

@@ -8,16 +8,11 @@ import type { LaundryItem } from '../../db/types';
 
 export default function ItemManagement() {
   const toast = useToast();
-  const items = useLiveQuery(() => db.items.orderBy('sequence').toArray(), []) ?? [];
+  const [catalog, setCatalog] = useState<'resort' | 'client'>('resort');
+  const allItems = useLiveQuery(() => db.items.orderBy('sequence').toArray(), []) ?? [];
+  const items = allItems.filter((item) => (item.catalog ?? 'resort') === catalog);
   const [edits, setEdits] = useState<Record<number, string>>({});
   const [active, setActive] = useState<Record<number, boolean>>({});
-
-  // Initialise local state from DB once.
-  if (items.length && Object.keys(active).length === 0) {
-    const a: Record<number, boolean> = {};
-    items.forEach((i) => (a[i.id!] = i.active));
-    setActive(a);
-  }
 
   const sorted = [...items].sort((a, b) => a.sequence - b.sequence);
   const descOf = (it: LaundryItem) =>
@@ -38,12 +33,12 @@ export default function ItemManagement() {
       toast.show('Description cannot be empty. Enter a name or deactivate the row.', 'error');
       return;
     }
-    await db.items.update(it.id!, { description: d, active: active[it.id!] });
+    await db.items.update(it.id!, { description: d, active: active[it.id!] ?? it.active });
     toast.show('Item saved.', 'success');
   };
 
   const toggleActive = async (it: LaundryItem) => {
-    const nv = !active[it.id!];
+    const nv = !(active[it.id!] ?? it.active);
     setActive((a) => ({ ...a, [it.id!]: nv }));
     await db.items.update(it.id!, { active: nv });
   };
@@ -55,9 +50,15 @@ export default function ItemManagement() {
           ← Owner
         </Link>
         <h1>Item Management</h1>
-        <p className="muted">29 cash-memo rows · rows 24–29 are editable blanks</p>
+        <p className="muted">Separate catalogs for resort linen and client apparel</p>
       </div>
 
+      <div className="catalog-tabs" role="tablist" aria-label="Item catalog">
+        <button className={catalog === 'resort' ? 'catalog-tab selected' : 'catalog-tab'} onClick={() => setCatalog('resort')}>Resort linen</button>
+        <button className={catalog === 'client' ? 'catalog-tab selected' : 'catalog-tab'} onClick={() => setCatalog('client')}>Client apparel</button>
+      </div>
+
+      <p className="hint">{catalog === 'resort' ? '29 cash-memo rows · rows 24–29 are editable blanks.' : 'Client items and rates are independent from resort linen.'}</p>
       <section className="section">
         <div className="item-admin-list">
           {sorted.map((it, idx) => {
@@ -81,10 +82,10 @@ export default function ItemManagement() {
                     ↓
                   </button>
                   <button
-                    className={`mini-btn ${active[it.id!] ? 'on' : 'off'}`}
+                    className={`mini-btn ${(active[it.id!] ?? it.active) ? 'on' : 'off'}`}
                     onClick={() => toggleActive(it)}
                   >
-                    {active[it.id!] ? 'On' : 'Off'}
+                    {(active[it.id!] ?? it.active) ? 'On' : 'Off'}
                   </button>
                   <Button variant="secondary" onClick={() => saveRow(it)}>
                     Save

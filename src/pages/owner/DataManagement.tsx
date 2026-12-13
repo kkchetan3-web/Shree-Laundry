@@ -108,7 +108,7 @@ export default function DataManagement() {
         <p className="muted">Save a full copy of your data to a file.</p>
         <div className="warning-box">
           The backup is not encrypted. It contains business and customer records, invoices,
-          the cash-memo template, and the owner PIN verifier. Store it privately; do not share
+          the cash-memo template, monthly sheets, and the owner PIN verifier. Store it privately; do not share
           it or upload it to a public service.
         </div>
         <Button full onClick={backup}>

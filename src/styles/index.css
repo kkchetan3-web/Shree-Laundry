@@ -1216,7 +1216,7 @@ textarea.field-input {
   margin-bottom: 0;
 }
 
-@media (max-width: 390px) {
+@media (max-width: 520px) {
   .monthly-sheet-actions {
     flex-direction: column;
   }

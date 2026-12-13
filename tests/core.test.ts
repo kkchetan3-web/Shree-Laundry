@@ -31,7 +31,8 @@ import { formatIST } from '../src/lib/time';
 import { calculateFinancialTotals, calculateMonthlyFinance } from '../src/lib/finance';
 import { currentISTDateKey, daysInMonth, isValidDateKey, istDateKey } from '../src/lib/financeDates';
 import { suggestNextInvoiceNumber } from '../src/lib/invoiceNumbers';
-import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob, MONTHLY_DAY_COLUMN_CENTERS, MONTHLY_ITEM_ROW_CENTERS } from '../src/lib/monthlyBill';
+import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyAmountInWords, monthlyBillPdfBlob, MONTHLY_DAY_COLUMN_CENTERS, MONTHLY_ITEM_ROW_CENTERS } from '../src/lib/monthlyBill';
+import { monthlyBillDocxBlob } from '../src/lib/monthlyBillDocx';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 
@@ -93,6 +94,12 @@ describe('core billing and data rules (IndexedDB)', () => {
     expect(parseQuantityInput('not a number')).toBe(0);
     expect(normalizeQuantity(Number.POSITIVE_INFINITY)).toBe(0);
     expect(normalizeQuantity(Number.MAX_SAFE_INTEGER + 1)).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('writes monthly totals in Indian rupee words', () => {
+    expect(monthlyAmountInWords(252000)).toBe('TWO THOUSAND FIVE HUNDRED AND TWENTY RUPEES ONLY');
+    expect(monthlyAmountInWords(10050)).toBe('ONE HUNDRED RUPEES AND FIFTY PAISE ONLY');
+    expect(monthlyAmountInWords(0)).toBe('ZERO RUPEES ONLY');
   });
 
   it('strictly parses non-negative rupee rates to paise', () => {
@@ -311,6 +318,9 @@ describe('core billing and data rules (IndexedDB)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+    const editableWord = await monthlyBillDocxBlob(decemberSheet);
+    expect(editableWord.type).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    expect(editableWord.size).toBeGreaterThan(5000);
     await deleteMonthlyBill(secondSheet);
     expect(await db.monthlyBills.get(secondSheet)).toBeUndefined();
     expect(await db.monthlyBillItems.where('billId').equals(secondSheet).count()).toBe(0);

@@ -29,6 +29,59 @@ const MONTHLY_ITEM_ROW_EDGES = [
   390.375, 402.375, 414.375, 425.625, 437.625, 449.625
 ] as const;
 
+const SMALL_NUMBER_WORDS = [
+  'ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE',
+  'TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN',
+  'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'
+];
+const TENS_WORDS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+const INDIAN_GROUP_NAMES = ['', 'THOUSAND', 'LAKH', 'CRORE', 'ARAB', 'KHARAB', 'NEEL', 'PADMA', 'SHANKH'];
+
+function underThousandInWords(value: number): string {
+  const words: string[] = [];
+  const hundreds = Math.floor(value / 100);
+  const remainder = value % 100;
+  if (hundreds) words.push(`${SMALL_NUMBER_WORDS[hundreds]} HUNDRED`);
+  if (remainder) {
+    if (hundreds) words.push('AND');
+    if (remainder < 20) words.push(SMALL_NUMBER_WORDS[remainder]);
+    else {
+      words.push(TENS_WORDS[Math.floor(remainder / 10)]);
+      if (remainder % 10) words.push(SMALL_NUMBER_WORDS[remainder % 10]);
+    }
+  }
+  return words.join(' ');
+}
+
+function indianIntegerInWords(value: number): string {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('INVALID_AMOUNT_IN_PAISE');
+  if (value === 0) return 'ZERO';
+  const groups: number[] = [value % 1000];
+  let remaining = Math.floor(value / 1000);
+  while (remaining > 0) {
+    groups.push(remaining % 100);
+    remaining = Math.floor(remaining / 100);
+  }
+  const parts: string[] = [];
+  for (let index = groups.length - 1; index >= 0; index--) {
+    if (!groups[index]) continue;
+    const groupName = INDIAN_GROUP_NAMES[index];
+    if (groupName === undefined) throw new Error('AMOUNT_IN_PAISE_TOO_LARGE');
+    parts.push(`${underThousandInWords(groups[index])}${groupName ? ` ${groupName}` : ''}`);
+  }
+  return parts.join(' ');
+}
+
+/** Complete rupee wording for the printable bill and editable Word file. */
+export function monthlyAmountInWords(amountInPaise: number): string {
+  if (!Number.isSafeInteger(amountInPaise) || amountInPaise < 0) throw new Error('INVALID_AMOUNT_IN_PAISE');
+  const rupees = Math.floor(amountInPaise / 100);
+  const paise = amountInPaise % 100;
+  return paise
+    ? `${indianIntegerInWords(rupees)} RUPEES AND ${indianIntegerInWords(paise)} PAISE ONLY`
+    : `${indianIntegerInWords(rupees)} RUPEES ONLY`;
+}
+
 function istDateParts(time: number) {
   const date = new Date(time + IST_OFFSET_MS);
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
@@ -133,7 +186,8 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
     centerY: number,
     baseSize: number,
     useBold = false,
-    align: 'left' | 'center' | 'right' = 'center'
+    align: 'left' | 'center' | 'right' = 'center',
+    baselineAligned = false
   ) => {
     const face = useBold ? bold : font;
     const availableWidth = Math.max(1, (right - left) * scaleX - 2);
@@ -145,19 +199,18 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
     const xRight = right * scaleX;
     const x = align === 'left' ? xLeft + 1 : align === 'right' ? xRight - textWidth - 1 : (xLeft + xRight - textWidth) / 2;
     const centerFromBottom = height - centerY * scaleY;
-    const y = centerFromBottom - face.heightAtSize(fontSize) / 2;
+    const y = baselineAligned ? centerFromBottom : centerFromBottom - face.heightAtSize(fontSize) / 2;
     page.drawText(text, { x, y, size: fontSize, font: face, color: rgb(0.08, 0.12, 0.19) });
   };
 
   const [year, month] = bill.month.split('-').map(Number);
   const monthLabel = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  // These fields are aligned to the actual printable header baselines in the
-  // template: the resort under “To”, the month after “OF”, and the date after
-  // “DATE:”. Keep the larger type and baseline in sync so text doesn't sit on
-  // top of the printed rules or intrude into the table header.
-  drawInCell(party.name, 50.25, 282, 85.7, 12, true, 'left');
-  drawInCell(monthLabel, 501.75, 584.25, 85.6, 12, true);
-  drawInCell(new Date(bill.createdAt).toLocaleDateString('en-IN'), 736.5, 807.75, 85.7, 12, true, 'left');
+  // Use the exact template text baseline (88.5 pt from the page top), rather
+  // than center-aligning large text into the row: that was pushing the letters
+  // into the table border and across the printed rules.
+  drawInCell(party.name, 50.25, 282, 88.5, 12, true, 'left', true);
+  drawInCell(monthLabel, 501.75, 584.25, 88.5, 12, true, 'center', true);
+  drawInCell(new Date(bill.createdAt).toLocaleDateString('en-IN'), 736.5, 807.75, 88.5, 12, true, 'left', true);
 
   const dayColumnEdges = [
     191.625, 206.625, 222.375, 238.125, 253.875, 269.625, 285.375, 300.375,
@@ -205,8 +258,17 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   const totalRowCenterY = 455.25;
   drawInCell(String(totalQty), totalCell.left, totalCell.right, totalRowCenterY, 9.5, true);
   drawInCell(formatINRPlain(bill.totalAmount), amountCell.left, amountCell.right, totalRowCenterY, 9.5, true);
-  // The template already prints "RUPEES" and "ONLY" around its blank line.
-  drawInCell(formatINRPlain(bill.totalAmount), 80.25, 511.5, 562.5, 10.5, true);
+  // Replace the old numeric blank and printed RUPEES/ONLY labels with the full
+  // amount in words, so paise values read unambiguously and the rule never
+  // strikes through the text.
+  page.drawRectangle({
+    x: 30 * scaleX,
+    y: height - 574 * scaleY,
+    width: 520 * scaleX,
+    height: 18 * scaleY,
+    color: rgb(1, 1, 1)
+  });
+  drawInCell(monthlyAmountInWords(bill.totalAmount), 32, 548, 568.5, 10.5, true, 'center', true);
   if (business?.name && business.name !== 'Shree Laundry') {
     // Replace the template's default signature instead of printing over it.
     page.drawRectangle({

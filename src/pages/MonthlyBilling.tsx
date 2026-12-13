@@ -73,6 +73,24 @@ export default function MonthlyBilling() {
     }
   };
 
+  const downloadEditableWord = async (billId: number, fileMonth: string) => {
+    setBusy(true);
+    try {
+      const { monthlyBillDocxBlob } = await import('../lib/monthlyBillDocx');
+      const blob = await monthlyBillDocxBlob(billId);
+      const safePartyName = party.name.replace(/[^a-z0-9-]/gi, '_');
+      const result = await shareFile(blob, `Monthly_Bill_${safePartyName}_${fileMonth}_editable.docx`, `Editable monthly bill for ${party.name} · ${fileMonth}`);
+      if (result === 'cancelled') toast.show('Sharing cancelled.', 'info');
+      else toast.show(result === 'downloaded'
+        ? 'Editable Word file downloaded. Open it in Word to edit, then export it as PDF before sending.'
+        : 'Editable Word file shared. Open it in Word to edit, then export it as PDF before sending.', 'success');
+    } catch {
+      toast.show('Unable to prepare the editable Word document.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-header">
@@ -116,8 +134,10 @@ export default function MonthlyBilling() {
           </div>
           <div className="monthly-sheet-actions">
             <Button full large disabled={busy} onClick={() => share(selected.bill.id!, selected.bill.month)}>Share / Download PDF</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => downloadEditableWord(selected.bill.id!, selected.bill.month)}>Editable Word (.docx)</Button>
             <Button variant="danger" disabled={busy} onClick={() => setDeleteOpen(true)}>Delete Sheet</Button>
           </div>
+          <p className="hint">The Word copy is fully editable and uses two pages for larger day columns. Edit it in Word, then export that edited document as PDF before sending. The PDF button above exports the saved sheet as-is.</p>
         </section>
       )}
 

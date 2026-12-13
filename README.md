@@ -136,10 +136,12 @@ when complete, download the `Shree-Laundry-debug-APK-<commit>` artifact. The art
 `app-debug.apk` and is retained for 30 days. No Release is created.
 
 The Android app's IndexedDB is private to its app/WebView storage and persists across normal
-restarts and updates. **Uninstalling the APK or clearing its app data can delete those records**;
-export and keep a backup before uninstalling or changing devices. A fresh APK does not contain
-customer/resort records from another device. Sharing an invoice invokes Android's native share
-sheet; selecting WhatsApp and delivery must be confirmed on the actual phone.
+restarts. A later CI debug APK may be signed with a different temporary debug key, so Android
+can require uninstalling the older APK before installing the new one. **Uninstalling or clearing
+app data can delete records**; export and keep a backup before reinstalling or changing devices.
+The APK starts with empty local records and does not import data from the browser/PWA or another
+device. Sharing invokes Android's native share sheet; selecting WhatsApp and delivery must be
+confirmed on the actual phone.
 
 ---
 

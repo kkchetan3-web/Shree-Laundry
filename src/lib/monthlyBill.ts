@@ -22,6 +22,13 @@ export const MONTHLY_ITEM_ROW_CENTERS = [
   431.625, 443.625
 ] as const;
 
+const MONTHLY_ITEM_ROW_EDGES = [
+  108.375, 120.375, 132.375, 143.625, 155.625, 167.625, 178.875, 190.875,
+  202.875, 214.125, 226.125, 238.125, 249.375, 261.375, 273.375, 284.625,
+  296.625, 308.625, 319.875, 331.875, 343.875, 355.125, 367.125, 379.125,
+  390.375, 402.375, 414.375, 425.625, 437.625, 449.625
+] as const;
+
 function istDateParts(time: number) {
   const date = new Date(time + IST_OFFSET_MS);
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
@@ -61,24 +68,29 @@ export async function createMonthlyBill(partyId: number, month: string): Promise
     }
   }
 
-  const items = await db.items.toArray();
-  const itemById = new Map(items.map((item) => [item.id!, item]));
+  const catalogItems = (await db.items.toArray())
+    .filter((item) => (item.catalog ?? 'resort') === 'resort')
+    .sort((a, b) => a.rowNumber - b.rowNumber);
   const configuredRates = await db.rates.where('partyId').equals(partyId).toArray();
   const rateByItem = new Map(configuredRates.filter((rate) => rate.status === 'active').map((rate) => [rate.itemId, rate.rate]));
-  const entries = [...dailyByItem.entries()].map(([itemId, data]) => {
-    const totalQuantity = data.quantities.reduce((sum, quantity) => sum + quantity, 0);
-    const rate = rateByItem.get(itemId) ?? data.rates[0] ?? 0;
+  // Keep all 29 physical rows in each saved sheet, including zero-quantity
+  // rows, so edited inventory descriptions can be printed from the snapshot.
+  const entries = catalogItems.map((item) => {
+    const data = dailyByItem.get(item.id!);
+    const dailyQuantities = data?.quantities ?? Array(31).fill(0);
+    const totalQuantity = dailyQuantities.reduce((sum, quantity) => sum + quantity, 0);
+    const rate = rateByItem.get(item.id!) ?? data?.rates[0] ?? 0;
     return {
-      itemId,
-      rowNumber: itemById.get(itemId)?.rowNumber,
-      description: itemById.get(itemId)?.description || data.description,
-      sequence: itemById.get(itemId)?.sequence ?? data.sequence,
-      dailyQuantities: data.quantities,
+      itemId: item.id!,
+      rowNumber: item.rowNumber,
+      description: item.description || data?.description || '',
+      sequence: item.sequence,
+      dailyQuantities,
       totalQuantity,
       rate,
       amount: totalQuantity * rate
     } satisfies Omit<MonthlyBillItem, 'id' | 'billId'>;
-  }).sort((a, b) => a.sequence - b.sequence);
+  });
 
   const totalAmount = entries.reduce((sum, line) => sum + line.amount, 0);
   if (!Number.isSafeInteger(totalAmount) || entries.some((line) =>
@@ -155,12 +167,27 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   const linesByRow = [...items]
     .sort((a, b) => (a.rowNumber ?? a.sequence) - (b.rowNumber ?? b.sequence))
     .slice(0, 29);
+  const savedRowIndexes = new Set(linesByRow.map((line, index) => (line.rowNumber ?? index + 1) - 1));
+  // Clear preprinted names only where this saved sheet contains an item
+  // snapshot. This keeps older saved sheets readable while new sheets print
+  // all 29 current catalog names, including owner edits.
+  MONTHLY_ITEM_ROW_CENTERS.forEach((_, rowIndex) => {
+    if (!savedRowIndexes.has(rowIndex)) return;
+    const top = MONTHLY_ITEM_ROW_EDGES[rowIndex];
+    const bottom = MONTHLY_ITEM_ROW_EDGES[rowIndex + 1];
+    page.drawRectangle({
+      x: 56.9 * scaleX,
+      y: height - (bottom - 0.75) * scaleY,
+      width: (190.6 - 56.9) * scaleX,
+      height: (bottom - top - 1.5) * scaleY,
+      color: rgb(1, 1, 1)
+    });
+  });
   linesByRow.forEach((line, index) => {
     const rowIndex = (line.rowNumber ?? index + 1) - 1;
     const centerY = MONTHLY_ITEM_ROW_CENTERS[rowIndex];
     if (centerY == null) return;
-    // Blank rows on the source form are available for custom resort items.
-    if (rowIndex >= 23) drawInCell(line.description, 56.25, 191.25, centerY, 6.7, false, 'left');
+    if (line.description) drawInCell(line.description, 56.25, 191.25, centerY, 6.7, false, 'left');
     line.dailyQuantities.forEach((quantity, dayIndex) => {
       if (!quantity) return;
       drawInCell(String(quantity), dayColumnEdges[dayIndex], dayColumnEdges[dayIndex + 1], centerY, 6.2);

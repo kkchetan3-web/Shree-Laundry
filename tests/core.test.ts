@@ -190,10 +190,11 @@ describe('core billing and data rules (IndexedDB)', () => {
     const secondSheet = await createMonthlyBill(partyId, '2027-01');
     expect(firstSheet).not.toBe(secondSheet);
     const stored = await getMonthlyBill(firstSheet);
-    expect(stored?.items).toHaveLength(1);
+    expect(stored?.items).toHaveLength(29);
     expect(stored?.items[0].dailyQuantities[1]).toBe(4); // Jan 2 in IST
     expect(stored?.items[0].totalQuantity).toBe(4);
     expect(stored?.items[0].rowNumber).toBe(1);
+    expect(stored?.items[0].description).toBe('Renamed later');
     expect(stored?.bill.totalAmount).toBe(4 * 9999);
 
     const decemberSheet = await createMonthlyBill(partyId, '2026-12');

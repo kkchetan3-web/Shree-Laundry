@@ -67,7 +67,7 @@ export default function ItemManagement() {
           ← Owner
         </Link>
         <h1>Item Management</h1>
-        <p className="muted">Separate catalogs for resort linen and client apparel</p>
+        <p className="muted">Owner PIN protected · rename items with Save. New invoices and regenerated monthly sheets use the updated names.</p>
       </div>
 
       <div className="catalog-tabs" role="tablist" aria-label="Item catalog">

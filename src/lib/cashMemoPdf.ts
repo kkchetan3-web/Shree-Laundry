@@ -24,6 +24,13 @@ export const CASH_MEMO_TOTAL_BASELINE = 714;
 // Right edges of the printed PDF columns, inset just enough to keep glyphs
 // clear of the vertical rules (measured from the bundled PDF template).
 const COLUMN_RIGHTS = { rate: 406.375, quantity: 461.875, amount: 547.375 } as const;
+const DEFAULT_MEMO_DESCRIPTIONS = [
+  'Duvet cover single', 'Duvet cover double', 'Bedsheet single', 'Bedsheet double',
+  'Bath towel', 'Pool towel', 'Hand towel', 'Face towel', 'Pillow cover', 'Bath mat',
+  'Foot mat', 'Bed Cover', 'Duvet', 'Blanket single', 'Blanket double', 'Shower curtain',
+  'Shier curtain', 'Heavy curtain', 'Cushion cover', 'Tablet cloth single',
+  'Table cloth double', 'Duster', 'Uniform'
+] as const;
 const DESCRIPTION_X = 95;
 const DESCRIPTION_MAX_WIDTH = 248;
 const FONT_SIZE = 9.5;
@@ -77,9 +84,7 @@ export function buildCashMemoValues(input: RenderInput): CashMemoValues {
     rows.push({
       rowNumber,
       baseline: CASH_MEMO_ROW_BASELINES[rowNumber - 1],
-      // The PDF already prints descriptions in rows 1–23; the remaining
-      // six memo rows are blank and use owner-entered item names.
-      description: input.party.type === 'client' || rowNumber >= 24 ? line.description : undefined,
+      description: line.description,
       rate: formatINRPlain(line.rate),
       quantity: String(line.quantity),
       amount: formatINRPlain(line.quantity * line.rate)
@@ -154,10 +159,22 @@ function drawCashMemoValues(ctx: CanvasRenderingContext2D, values: CashMemoValue
       }
     }
     ctx.fillStyle = '#172033';
+  } else {
+    for (const row of values.rows) {
+      const printedName = DEFAULT_MEMO_DESCRIPTIONS[row.rowNumber - 1];
+      if (row.rowNumber <= 23 && row.description !== printedName) {
+        // Preserve the grid while replacing only this row's old printed label.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(92.5, row.baseline - 9, 254, 11);
+      }
+    }
+    ctx.fillStyle = '#172033';
   }
 
   for (const row of values.rows) {
-    if (row.description) {
+    const printedName = DEFAULT_MEMO_DESCRIPTIONS[row.rowNumber - 1];
+    const customOrRenamed = partyType === 'client' || row.rowNumber >= 24 || row.description !== printedName;
+    if (row.description && customOrRenamed) {
       fitText(ctx, row.description, DESCRIPTION_X, row.baseline, DESCRIPTION_MAX_WIDTH);
     }
     fitText(ctx, row.rate, COLUMN_RIGHTS.rate, row.baseline, 56, 'right');

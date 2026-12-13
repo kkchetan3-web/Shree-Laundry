@@ -116,7 +116,7 @@ describe('PDF cash-memo invoice layout', () => {
       {
         rowNumber: 1,
         baseline: CASH_MEMO_ROW_BASELINES[0],
-        description: undefined,
+        description: 'Bath towel',
         rate: '123.45',
         quantity: '3',
         amount: '370.35'
@@ -131,6 +131,15 @@ describe('PDF cash-memo invoice layout', () => {
       }
     ]);
     expect(values.total).toBe('420.35');
+  });
+
+  it('carries owner-edited item names through to new invoice PDFs', () => {
+    const values = buildCashMemoValues({
+      party,
+      invoice,
+      lines: [line({ rowNumber: 5, sequence: 5, description: 'Bath sheet' })]
+    });
+    expect(values.rows[0]).toMatchObject({ rowNumber: 5, description: 'Bath sheet' });
   });
 
   it('does not position out-of-range items outside the 29 printed rows', () => {

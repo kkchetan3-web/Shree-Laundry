@@ -155,9 +155,9 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   // template: the resort under “To”, the month after “OF”, and the date after
   // “DATE:”. Keep the larger type and baseline in sync so text doesn't sit on
   // top of the printed rules or intrude into the table header.
-  drawInCell(party.name, 50.25, 282, 85.7, 10, false, 'left');
-  drawInCell(monthLabel, 501.75, 584.25, 85.6, 10, true);
-  drawInCell(new Date(bill.createdAt).toLocaleDateString('en-IN'), 736.5, 807.75, 85.7, 10, false, 'left');
+  drawInCell(party.name, 50.25, 282, 85.7, 12, true, 'left');
+  drawInCell(monthLabel, 501.75, 584.25, 85.6, 12, true);
+  drawInCell(new Date(bill.createdAt).toLocaleDateString('en-IN'), 736.5, 807.75, 85.7, 12, true, 'left');
 
   const dayColumnEdges = [
     191.625, 206.625, 222.375, 238.125, 253.875, 269.625, 285.375, 300.375,
@@ -191,24 +191,32 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
     const rowIndex = (line.rowNumber ?? index + 1) - 1;
     const centerY = MONTHLY_ITEM_ROW_CENTERS[rowIndex];
     if (centerY == null) return;
-    if (line.description) drawInCell(line.description, 56.25, 191.25, centerY, 8.2, false, 'left');
+    if (line.description) drawInCell(line.description, 56.25, 191.25, centerY, 8.8, false, 'left');
     line.dailyQuantities.forEach((quantity, dayIndex) => {
       if (!quantity) return;
-      drawInCell(String(quantity), dayColumnEdges[dayIndex], dayColumnEdges[dayIndex + 1], centerY, 7.2);
+      drawInCell(String(quantity), dayColumnEdges[dayIndex], dayColumnEdges[dayIndex + 1], centerY, 8.5, true);
     });
-    if (line.totalQuantity) drawInCell(String(line.totalQuantity), totalCell.left, totalCell.right, centerY, 7.6, true);
-    if (line.rate) drawInCell(formatINRPlain(line.rate), rateCell.left, rateCell.right, centerY, 7.2);
-    if (line.amount) drawInCell(formatINRPlain(line.amount), amountCell.left, amountCell.right, centerY, 7.2);
+    if (line.totalQuantity) drawInCell(String(line.totalQuantity), totalCell.left, totalCell.right, centerY, 9, true);
+    if (line.rate) drawInCell(formatINRPlain(line.rate), rateCell.left, rateCell.right, centerY, 8.5, true);
+    if (line.amount) drawInCell(formatINRPlain(line.amount), amountCell.left, amountCell.right, centerY, 8.5, true);
   });
 
   const totalQty = items.reduce((sum, item) => sum + item.totalQuantity, 0);
   const totalRowCenterY = 455.25;
-  drawInCell(String(totalQty), totalCell.left, totalCell.right, totalRowCenterY, 8, true);
-  drawInCell(formatINRPlain(bill.totalAmount), amountCell.left, amountCell.right, totalRowCenterY, 8, true);
+  drawInCell(String(totalQty), totalCell.left, totalCell.right, totalRowCenterY, 9.5, true);
+  drawInCell(formatINRPlain(bill.totalAmount), amountCell.left, amountCell.right, totalRowCenterY, 9.5, true);
   // The template already prints "RUPEES" and "ONLY" around its blank line.
-  drawInCell(formatINRPlain(bill.totalAmount), 80.25, 511.5, 570.375, 9, true);
+  drawInCell(formatINRPlain(bill.totalAmount), 80.25, 511.5, 562.5, 10.5, true);
   if (business?.name && business.name !== 'Shree Laundry') {
-    drawInCell(business.name, 667.5, 807.75, 570.375, 8, true);
+    // Replace the template's default signature instead of printing over it.
+    page.drawRectangle({
+      x: 665.5 * scaleX,
+      y: height - 573.5 * scaleY,
+      width: (809 - 665.5) * scaleX,
+      height: 16.5 * scaleY,
+      color: rgb(1, 1, 1)
+    });
+    drawInCell(`For ${business.name}`, 667.5, 807.75, 562.5, 9.5, true, 'right');
   }
 
   const bytes = await pdf.save();

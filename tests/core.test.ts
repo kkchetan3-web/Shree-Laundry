@@ -153,7 +153,7 @@ describe('core billing and data rules (IndexedDB)', () => {
     // New and legacy invoices remain unpaid until the user explicitly ticks received.
     const initialFinance = calculateMonthlyFinance({
       month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
-      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+      parties: await db.parties.toArray(), now: Date.now()
     });
     expect(initialFinance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('unpaid');
     expect(initialFinance.received).toBe(0);
@@ -177,36 +177,38 @@ describe('core billing and data rules (IndexedDB)', () => {
     await expect(recordInvoicePayment({
       invoiceId, amount: 4000, receivedDate: '2026-12-13', requestId: 'test-payment-request-2'
     })).rejects.toBeInstanceOf(InvalidPaymentError);
+    const tomorrow = new Date(`${currentISTDateKey()}T00:00:00.000Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     await expect(recordInvoicePayment({
-      invoiceId, amount: 1234, receivedDate: '2026-12-14', requestId: 'test-payment-request-3'
+      invoiceId, amount: 1234, receivedDate: tomorrow.toISOString().slice(0, 10), requestId: 'test-payment-request-3'
     })).rejects.toBeInstanceOf(InvalidPaymentError);
     const finance = calculateMonthlyFinance({
       month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
-      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+      parties: await db.parties.toArray(), now: Date.now()
     });
     expect(finance.received).toBe(1234);
     expect(finance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('partial');
     expect(finance.invoices.find((entry) => entry.id === invoiceId)?.balance).toBe(3526);
     expect(finance.days.find((entry) => entry.date === '2026-12-13')?.received).toBe(1234);
     expect(calculateFinancialTotals({
-      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.now()
     })).toMatchObject({ totalReceived: 1234, totalOutstanding: 3526, monthReceived: 1234, monthOutstanding: 3526 });
     await setInvoicePaymentChecklist(invoiceId, true); // Tick records only the remaining balance.
     const paidFinance = calculateMonthlyFinance({
       month: '2026-12', invoices: await db.invoices.toArray(), payments: await db.payments.toArray(),
-      parties: await db.parties.toArray(), now: Date.UTC(2026, 11, 13, 12)
+      parties: await db.parties.toArray(), now: Date.now()
     });
     expect(paidFinance.invoices.find((entry) => entry.id === invoiceId)?.paymentState).toBe('paid');
     expect(paidFinance.invoices.find((entry) => entry.id === invoiceId)?.balance).toBe(0);
     expect(calculateFinancialTotals({
-      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.now()
     })).toMatchObject({ totalReceived: 4760, totalOutstanding: 0, monthReceived: 4760, monthOutstanding: 0 });
     await setInvoicePaymentChecklist(invoiceId, false);
     const preservedReceipts = await db.payments.where('invoiceId').equals(invoiceId).toArray();
     expect(preservedReceipts).toHaveLength(3);
     expect(preservedReceipts.filter((payment) => payment.reversedAt == null).map((payment) => payment.amount)).toEqual([1234]);
     expect(calculateFinancialTotals({
-      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.UTC(2026, 11, 13, 12)
+      invoices: await db.invoices.toArray(), payments: await db.payments.toArray(), parties: await db.parties.toArray(), partyId, month: '2026-12', now: Date.now()
     })).toMatchObject({ totalReceived: 1234, totalOutstanding: 3526 });
     await setInvoicePaymentChecklist(invoiceId, true);
 

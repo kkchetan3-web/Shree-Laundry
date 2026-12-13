@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { OwnerProvider } from './context/OwnerContext';
 import { Spinner } from './components/ui';
+import AndroidBackHandler from './components/AndroidBackHandler';
 import Home from './pages/Home';
 
 // Keep the initial billing/home experience small. Invoice generation (jsPDF)
@@ -28,6 +29,7 @@ export default function App() {
     <ToastProvider>
       <OwnerProvider>
         <div className="app-shell">
+          <AndroidBackHandler />
           <Suspense fallback={<Spinner label="Loading…" />}>
             <Routes>
               <Route path="/" element={<Home />} />

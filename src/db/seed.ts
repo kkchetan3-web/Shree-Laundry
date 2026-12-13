@@ -68,15 +68,24 @@ function defaultTemplate(img?: {
   height: number;
 } | null): InvoiceTemplate {
   // Default label positions (fractions of the image). The owner fine-tunes
-  // these by dragging in Owner → Invoice Template.
-  const fields: TemplateField[] = [
-    { key: 'businessName', x: 0.5, y: 0.06, size: 34, align: 'center' },
-    { key: 'partyName', x: 0.08, y: 0.16, size: 20, align: 'left' },
-    { key: 'invoiceNumber', x: 0.85, y: 0.2, size: 18, align: 'right' },
-    { key: 'date', x: 0.85, y: 0.24, size: 16, align: 'right' },
-    { key: 'time', x: 0.85, y: 0.27, size: 16, align: 'right' },
-    { key: 'grandTotal', x: 0.82, y: 0.9, size: 26, align: 'right' }
-  ];
+  // these by dragging in Owner → Invoice Template. On the photo the business
+  // name is already printed, so we only overlay the variable fields.
+  const fields: TemplateField[] = img
+    ? [
+        { key: 'partyName', x: 0.12, y: 0.22, size: 20, align: 'left' },
+        { key: 'invoiceNumber', x: 0.22, y: 0.17, size: 18, align: 'left' },
+        { key: 'date', x: 0.82, y: 0.17, size: 16, align: 'right' },
+        { key: 'time', x: 0.82, y: 0.205, size: 14, align: 'right' },
+        { key: 'grandTotal', x: 0.82, y: 0.9, size: 26, align: 'right' }
+      ]
+    : [
+        { key: 'businessName', x: 0.5, y: 0.06, size: 34, align: 'center' },
+        { key: 'partyName', x: 0.08, y: 0.16, size: 20, align: 'left' },
+        { key: 'invoiceNumber', x: 0.85, y: 0.2, size: 18, align: 'right' },
+        { key: 'date', x: 0.85, y: 0.24, size: 16, align: 'right' },
+        { key: 'time', x: 0.85, y: 0.27, size: 16, align: 'right' },
+        { key: 'grandTotal', x: 0.82, y: 0.9, size: 26, align: 'right' }
+      ];
   if (img) {
     return {
       id: 'default',
@@ -108,15 +117,24 @@ export function ensureSeed(): Promise<void> {
 }
 
 async function runSeed(): Promise<void> {
-  // Business profile
+  // Business profile (verified against the physical cash memo)
   const businessCount = await db.business.count();
   if (businessCount === 0) {
     await db.business.put({
       id: 'business',
       name: 'Shree Laundry',
-      proprietor: 'S. M. Dargalkar',
+      proprietor: 'S. M. Dhargalkar',
+      address: 'Ghateshwar Nagar, Khorlim, Mapusa - Goa',
+      phone: '8830563790 / 9307687779',
       updatedAt: Date.now()
     });
+  }
+
+  // One-time correction of a known proprietor-name typo from the original brief
+  // ("Dargalkar" -> "Dhargalkar"). Only touches the exact misspelling.
+  const biz = await db.business.get('business');
+  if (biz && biz.proprietor === 'S. M. Dargalkar') {
+    await db.business.update('business', { proprietor: 'S. M. Dhargalkar' });
   }
 
   // 29 master laundry items

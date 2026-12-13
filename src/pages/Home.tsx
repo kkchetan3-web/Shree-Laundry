@@ -31,7 +31,7 @@ export default function Home() {
           <div className="brand-logo">SL</div>
           <div>
             <h1 className="brand-name">{business?.name ?? 'Shree Laundry'}</h1>
-            <p className="brand-sub">Proprietor: {business?.proprietor ?? 'S. M. Dargalkar'}</p>
+            <p className="brand-sub">Proprietor: {business?.proprietor ?? 'S. M. Dhargalkar'}</p>
           </div>
         </div>
         <Link to="/owner" className="owner-btn" aria-label="Owner section">

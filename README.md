@@ -1,7 +1,7 @@
 # Shree Laundry
 
 A minimal, mobile-first **laundry billing & invoicing** application for **Shree Laundry**
-(Proprietor: **S. M. Dargalkar**, Goa, India).
+(Proprietor: **S. M. Dhargalkar**, Ghateshwar Nagar, Khorlim, Mapusa – Goa).
 
 It digitises the existing physical cash-memo billing process: the proprietor selects a
 resort/client, enters laundry quantities with large +/− buttons, sees totals auto-calculate,

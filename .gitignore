@@ -6,3 +6,6 @@ dist-ssr
 .vite
 .vercel
 *.log
+# Never commit Android signing material.
+*.jks
+*.keystore

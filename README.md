@@ -20,12 +20,13 @@ through WhatsApp**.
 | Money math | **Integer paise** (1 ₹ = 100 paise) | No floating-point rounding errors |
 | PDF | **jsPDF** | Print-quality PDF from the invoice canvas |
 | Image | **HTML Canvas** | High-resolution PNG, matches the cash-memo template |
-| Sharing | **Web Share API** | Native Android share sheet → WhatsApp |
-| Offline / Install | **PWA** (service worker) | Works offline, installs on the home screen |
-| Hosting | **Vercel** (static) | Zero recurring cost; the app itself runs 100% on the device |
+| Sharing | **Web Share API + Capacitor Share** | Browser share sheet; Android APK uses native Android sharing |
+| Offline / Install | **PWA + Capacitor Android** | PWA installs from a browser; APK bundles the app for offline launch |
+| Android packaging | **Capacitor 8** | Packages the existing React/Vite app in an Android WebView; no rewrite or hosted backend |
+| Hosting | **Vercel** (static) | Optional static hosting; the app itself runs 100% on the device |
 
-The app is **fully client-side**: no server, no account, no paid cloud. All data lives on the
-device. Cloud sync is intentionally **off** by default.
+The app is **fully client-side**: no server, no account, no paid cloud. All records live in the
+browser/WebView's local IndexedDB. Cloud sync is intentionally **off** by default.
 
 ---
 
@@ -67,13 +68,15 @@ src/
     database.ts            Dexie schema
     seed.ts                First-run seed (business, 29 items, owner PIN, default template)
   lib/
-    security.ts            Salted SHA-256 PIN hashing (never stores raw PIN)
+    security.ts            Random-salt PBKDF2 PIN verifier with legacy hash migration
     money.ts               Paise <-> rupees, Indian currency formatting
     time.ts                IST date/time formatting
     dbHelpers.ts           Billing rows, atomic invoice creation, backup/restore
     invoiceRender.ts       Canvas invoice renderer (default + uploaded template)
     pdf.ts / image.ts      PDF & PNG generation
-    share.ts               Native share / WhatsApp fallback
+    share.ts               Capacitor Android sharing + browser Web Share/download fallback
+capacitor.config.ts        Capacitor app ID, name and dist/ web asset folder
+android/                   Capacitor-generated Android Studio project
   context/
     OwnerContext.tsx       Owner PIN auth (session-scoped)
     ToastContext.tsx       Success/error messages
@@ -92,7 +95,7 @@ src/
 
 ## Getting started (development)
 
-Prerequisites: **Node.js 18+**.
+Prerequisites: **Node.js 22+** (Vite development and Capacitor Android tooling).
 
 ```bash
 npm install
@@ -107,6 +110,36 @@ The app seeds itself on first load (business profile, 29 items, default owner PI
 npm run build      # type-check + production build into dist/
 npm run preview    # serve the built app
 ```
+
+## Android APK (test build)
+
+The Android wrapper is **Capacitor 8** and loads the same `dist/` React app locally in an
+Android WebView. It does not use a hosted web URL. The debug APK bundles the app assets,
+including the memo template, and uses local IndexedDB for its records.
+
+To build locally, install **JDK 21** and Android SDK **API 36 / Build Tools 36.0.0**, then run:
+
+```bash
+npm ci
+npm run android:debug
+```
+
+The installable file is `android/app/build/outputs/apk/debug/app-debug.apk`. Gradle signs this
+**debug/test APK** with its automatically generated debug key; no signing key is committed.
+It is intended for device testing, not Google Play publication. No Android runtime permissions
+for camera, contacts, location, or storage are requested; Capacitor's generated manifest has
+only the standard `INTERNET` permission for the WebView platform.
+
+A GitHub Actions workflow named **Android debug APK** builds on pushes to the session branch
+and can also be run manually. In GitHub, open **Actions → Android debug APK → Run workflow**;
+when complete, download the `Shree-Laundry-debug-APK-<commit>` artifact. The artifact contains
+`app-debug.apk` and is retained for 30 days. No Release is created.
+
+The Android app's IndexedDB is private to its app/WebView storage and persists across normal
+restarts and updates. **Uninstalling the APK or clearing its app data can delete those records**;
+export and keep a backup before uninstalling or changing devices. A fresh APK does not contain
+customer/resort records from another device. Sharing an invoice invokes Android's native share
+sheet; selecting WhatsApp and delivery must be confirmed on the actual phone.
 
 ---
 
@@ -156,13 +189,13 @@ Keep backups on a separate device/storage.
 
 ## Known limitations
 
-- File sharing to WhatsApp via the share sheet works on **Android Chrome** (the target
-  device). On iPhone Safari, file sharing can be limited; the file is downloaded instead so it
-  can be shared manually.
+- Android native sharing is packaged with Capacitor Share, but it still requires physical
+  Android/WhatsApp verification. Browser/PWA sharing uses Web Share when supported and otherwise
+  downloads the file.
 - Cloud synchronisation is intentionally disabled; use backup/restore to move data between
   devices.
-- The physical cash-memo image is matched automatically once uploaded; until then a clean
-  built-in cash-memo layout is used.
+- Cash-memo field positions are estimates from the uploaded PDF and may need owner adjustment
+  against the printed memo.
 
 ---
 

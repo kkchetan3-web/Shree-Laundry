@@ -81,7 +81,7 @@ function resolveField(key: string, c: FieldContext): string {
     case 'date':
       return c.date;
     case 'time':
-      return c.time;
+      return 'Time: ' + c.time;
     case 'grandTotal':
       return formatINR(c.invoice.grandTotal);
     default:
@@ -106,10 +106,13 @@ function drawOverlayFields(
   for (const f of input.template.fields) {
     ctx.save();
     ctx.fillStyle = '#000000';
-    ctx.font = `${f.size}px Arial, sans-serif`;
-    ctx.textAlign = f.align;
     ctx.textBaseline = 'middle';
-    ctx.fillText(resolveField(f.key, fc), f.x * w, f.y * h);
+    const maxWidth =
+      f.key === 'invoiceNumber' ? w * 0.18 :
+      f.key === 'partyName' ? w * 0.54 :
+      f.key === 'date' || f.key === 'time' ? w * 0.27 :
+      f.key === 'grandTotal' ? w * 0.32 : w * 0.9;
+    drawFitText(ctx, resolveField(f.key, fc), f.x * w, f.y * h, maxWidth, f.align, f.size);
     ctx.restore();
   }
 
@@ -123,6 +126,7 @@ function drawOverlayFields(
       box.w * w,
       box.rowH * h,
       box.fontSize,
+      box.useMemoRows === true,
       input
     );
   }
@@ -135,29 +139,70 @@ function drawItemTable(
   width: number,
   rowH: number,
   fontSize: number,
+  useMemoRows: boolean,
   input: RenderInput
 ): void {
   ctx.save();
   ctx.fillStyle = '#000000';
-  ctx.font = `${fontSize}px Arial, sans-serif`;
   ctx.textBaseline = 'middle';
-  const srW = width * 0.08;
-  const descW = width * 0.5;
-  const qtyW = width * 0.14;
-  const rateW = width * 0.14;
-  const amtW = width * 0.14;
-  let cy = y + rowH / 2;
-  for (const line of input.lines) {
-    if (line.quantity <= 0) continue;
-    ctx.textAlign = 'left';
-    ctx.fillText(String(line.quantity), x + srW + 4, cy);
-    ctx.fillText(truncate(line.description, 34), x + srW + 4 + 22, cy);
-    ctx.textAlign = 'right';
-    ctx.fillText(String(line.quantity), x + srW + descW + qtyW - 4, cy);
-    ctx.fillText(formatINR(line.rate), x + srW + descW + qtyW + rateW - 4, cy);
-    ctx.fillText(formatINR(line.amount), x + width - 4, cy);
-    cy += rowH;
+
+  const lines = input.lines.filter((line) => line.quantity > 0);
+  const seenRows = new Set<number>();
+  lines.forEach((line, index) => {
+    const memoRow = line.rowNumber ?? line.itemId;
+    const rowIndex = useMemoRows ? memoRow - 1 : index;
+    if (rowIndex < 0 || rowIndex >= 29 || seenRows.has(rowIndex)) return;
+    seenRows.add(rowIndex);
+    const cy = y + rowH * (rowIndex + 0.5);
+
+    if (useMemoRows) {
+      // The printed cash memo already contains serial numbers and descriptions
+      // for rows 1–23. Only write the variable columns; rows 24–29 are blank,
+      // so their owner-entered description is printed as well.
+      if (memoRow >= 24 && line.description !== '(blank item)') {
+        drawFitText(ctx, line.description, x + width * 0.095, cy, width * 0.43, 'left', fontSize);
+      }
+      drawFitText(ctx, String(line.quantity), x + width * 0.806, cy, width * 0.075, 'right', fontSize);
+      drawFitText(ctx, formatINR(line.rate), x + width * 0.694, cy, width * 0.09, 'right', fontSize);
+      drawFitText(ctx, formatINR(line.amount), x + width * 0.994, cy, width * 0.15, 'right', fontSize);
+    } else {
+      const srW = width * 0.08;
+      const descW = width * 0.5;
+      const qtyW = width * 0.14;
+      const rateW = width * 0.14;
+      drawFitText(ctx, String(index + 1), x + srW - 4, cy, srW - 8, 'right', fontSize);
+      drawFitText(ctx, line.description, x + srW + 8, cy, descW - 18, 'left', fontSize);
+      drawFitText(ctx, String(line.quantity), x + srW + descW + qtyW - 4, cy, qtyW - 8, 'right', fontSize);
+      drawFitText(ctx, formatINR(line.rate), x + srW + descW + qtyW + width * 0.14 - 4, cy, width * 0.14 - 8, 'right', fontSize);
+      drawFitText(ctx, formatINR(line.amount), x + width - 4, cy, width * 0.14, 'right', fontSize);
+    }
+  });
+  ctx.restore();
+}
+
+function drawFitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  align: CanvasTextAlign,
+  baseSize: number
+): void {
+  ctx.save();
+  ctx.textAlign = align;
+  let size = baseSize;
+  ctx.font = `${size}px Arial, sans-serif`;
+  while (size > 7 && ctx.measureText(text).width > maxWidth) {
+    size -= 1;
+    ctx.font = `${size}px Arial, sans-serif`;
   }
+  // Last-resort truncation prevents a long value from writing across columns.
+  let visible = text;
+  while (visible.length > 1 && ctx.measureText(visible).width > maxWidth) {
+    visible = visible.slice(0, -1);
+  }
+  ctx.fillText(visible, x, y, maxWidth);
   ctx.restore();
 }
 
@@ -241,28 +286,28 @@ function drawDefaultMemo(
   ctx.fillText('Rate', colRateR, headerY + headerH / 2);
   ctx.fillText('Amount', colAmtR, headerY + headerH / 2);
 
-  // Rows
+  // Fit every possible memo row above the footer instead of clipping invoices
+  // with many line items. The default canvas has room for all 29 rows.
+  const billLines = input.lines.filter((line) => line.quantity > 0);
+  const rowH = billLines.length
+    ? Math.min(34, (h - 130 - headerY - headerH - 40) / billLines.length)
+    : 34;
   let y = headerY + headerH;
-  const rowH = 34;
-  let sr = 1;
-  for (const line of input.lines) {
-    if (line.quantity <= 0) continue;
-    if (sr % 2 === 0) {
+  billLines.forEach((line, index) => {
+    if (index % 2 === 1) {
       ctx.fillStyle = '#f1f5f9';
       ctx.fillRect(m, y, w - 2 * m, rowH);
     }
     ctx.fillStyle = '#111827';
     ctx.font = '14px Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(sr), colSr + 6, y + rowH / 2);
-    ctx.fillText(truncate(line.description, 38), colDesc, y + rowH / 2);
-    ctx.textAlign = 'right';
-    ctx.fillText(String(line.quantity), colQtyR, y + rowH / 2);
-    ctx.fillText(formatINR(line.rate), colRateR, y + rowH / 2);
-    ctx.fillText(formatINR(line.amount), colAmtR, y + rowH / 2);
+    const cy = y + rowH / 2;
+    drawFitText(ctx, String(index + 1), colSr + 6, cy, colDesc - colSr - 12, 'left', 14);
+    drawFitText(ctx, line.description, colDesc, cy, colQtyR - colDesc - 10, 'left', 14);
+    drawFitText(ctx, String(line.quantity), colQtyR, cy, colRateR - colQtyR - 8, 'right', 14);
+    drawFitText(ctx, formatINR(line.rate), colRateR, cy, colAmtR - colRateR - 8, 'right', 14);
+    drawFitText(ctx, formatINR(line.amount), colAmtR, cy, colAmtR - colRateR - 8, 'right', 14);
     y += rowH;
-    sr++;
-  }
+  });
 
   // Total row
   ctx.fillStyle = '#0f766e';

@@ -6,6 +6,7 @@ import { getBillingRows, type DraftLine } from '../lib/dbHelpers';
 import { Button, Card, Stepper, EmptyState, Spinner } from '../components/ui';
 import { formatINR } from '../lib/money';
 import { formatIST } from '../lib/time';
+import { normalizeQuantity } from '../lib/quantity';
 
 export default function PartyDetail() {
   const { id } = useParams();
@@ -21,7 +22,7 @@ export default function PartyDetail() {
 
   const [qty, setQty] = useState<Record<number, number>>({});
   const setQ = (itemId: number, v: number) =>
-    setQty((q) => ({ ...q, [itemId]: Math.max(0, Math.floor(v) || 0) }));
+    setQty((q) => ({ ...q, [itemId]: normalizeQuantity(v) }));
 
   const lines: DraftLine[] = useMemo(() => {
     const out: DraftLine[] = [];

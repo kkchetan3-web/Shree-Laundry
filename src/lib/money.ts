@@ -9,11 +9,19 @@ export function fromPaise(paise: number): number {
   return paise / 100;
 }
 
-// Parse a rupee amount typed by the user ("80", "80.5", "80.00") -> paise.
+// Strictly parse user-entered rupees to integer paise. Reject malformed input,
+// negative values, excess decimal places, and values beyond safe integer range.
+export function parseRupeesStrict(input: string): number | null {
+  const value = input.trim();
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, '0') || '0');
+  return Number.isSafeInteger(paise) ? paise : null;
+}
+
+// Compatibility helper for non-form callers: invalid values become zero.
 export function parseRupees(input: string): number {
-  const n = parseFloat(input.trim());
-  if (isNaN(n) || n < 0) return 0;
-  return toPaise(n);
+  return parseRupeesStrict(input) ?? 0;
 }
 
 // Format paise as Indian currency, e.g. 8000 -> "₹80.00", 123456 -> "₹1,234.56"

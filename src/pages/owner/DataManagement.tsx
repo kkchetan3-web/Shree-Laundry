@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
-import { exportBackup, restoreBackup, type BackupData } from '../../lib/dbHelpers';
+import { exportBackup, restoreBackup, validateBackupData } from '../../lib/dbHelpers';
 import { db } from '../../db/database';
 import { formatIST } from '../../lib/time';
 
@@ -12,7 +12,7 @@ function download(name: string, content: string, type: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function DataManagement() {
@@ -28,11 +28,15 @@ export default function DataManagement() {
   const restore = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
+    if (file.size > 30 * 1024 * 1024) {
+      toast.show('Backup file is too large (maximum 30 MB).', 'error');
+      e.target.value = '';
+      return;
+    }
     try {
-      const data = JSON.parse(text) as BackupData;
-      if (!data || data.version !== 1) {
-        toast.show('Invalid backup file.', 'error');
+      const data: unknown = JSON.parse(await file.text());
+      if (!validateBackupData(data)) {
+        toast.show('Invalid or incomplete backup file.', 'error');
         return;
       }
       if (!window.confirm('This will replace ALL current data. Continue?')) return;
@@ -73,7 +77,17 @@ export default function DataManagement() {
       });
     }
     const csv = rows
-      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+      .map((r) =>
+        r
+          .map((c) => {
+            const value = String(c);
+            // Prevent spreadsheet formula execution when user-supplied names or
+            // descriptions begin with formula markers (including after spaces).
+            const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? `'${value}` : value;
+            return `"${safe.replace(/"/g, '""')}"`;
+          })
+          .join(',')
+      )
       .join('\n');
     const stamp = new Date().toISOString().slice(0, 10);
     download(`shree-laundry-invoices-${stamp}.csv`, csv, 'text/csv');
@@ -92,6 +106,11 @@ export default function DataManagement() {
       <section className="section">
         <h2 className="section-title">Backup</h2>
         <p className="muted">Save a full copy of your data to a file.</p>
+        <div className="warning-box">
+          The backup is not encrypted. It contains business and customer records, invoices,
+          the cash-memo template, and the owner PIN verifier. Store it privately; do not share
+          it or upload it to a public service.
+        </div>
         <Button full onClick={backup}>
           Download Backup
         </Button>

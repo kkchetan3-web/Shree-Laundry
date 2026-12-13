@@ -34,11 +34,13 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
-    allowedHosts: true
+    // Limit the exposed sandbox preview host to E2B's domain instead of
+    // accepting arbitrary Host headers (Vite's host-check protection matters).
+    allowedHosts: ['.e2b.app']
   },
   preview: {
     host: true,
     port: 4173,
-    allowedHosts: true
+    allowedHosts: ['.e2b.app']
   }
 });

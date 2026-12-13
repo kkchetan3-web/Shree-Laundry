@@ -75,6 +75,7 @@ export interface InvoiceItem {
   rate: number; // paise (historical)
   amount: number; // paise (historical)
   sequence: number;
+  rowNumber?: number; // fixed printed row on the physical cash memo
 }
 
 export interface TemplateField {
@@ -92,6 +93,7 @@ export interface ItemsBox {
   w: number; // fraction width
   rowH: number; // fraction per row
   fontSize: number; // px at base width
+  useMemoRows?: boolean; // align data to fixed rows on the printed 29-row cash memo
 }
 
 export interface InvoiceTemplate {

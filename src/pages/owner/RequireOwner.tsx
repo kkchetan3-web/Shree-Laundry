@@ -3,6 +3,8 @@ import { useOwner } from '../../context/OwnerContext';
 import { Button, Field } from '../../components/ui';
 import { useState } from 'react';
 import { useToast } from '../../context/ToastContext';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../../db/database';
 
 // Gates the owner/administration section behind the owner PIN. Once unlocked
 // during a session, the proprietor is not asked again for normal billing.
@@ -11,6 +13,7 @@ export default function RequireOwner({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const settings = useLiveQuery(() => db.settings.get('settings'), []);
 
   if (unlocked) {
     return (
@@ -51,7 +54,9 @@ export default function RequireOwner({ children }: { children: ReactNode }) {
         <Button full large disabled={busy || pin.length === 0} onClick={submit}>
           Unlock
         </Button>
-        <p className="hint">Default PIN is 1234. Please change it in Business Profile.</p>
+        {settings?.defaultPinWarning && (
+          <p className="hint">Initial PIN is 1234. Please change it in Business Profile.</p>
+        )}
       </div>
     </div>
   );

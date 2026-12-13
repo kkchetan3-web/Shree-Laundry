@@ -72,6 +72,8 @@ export default function InvoiceView() {
       const result = await shareFile(blob, filename, text);
       if (result === 'downloaded') {
         toast.show('File downloaded. You can share it from your device.', 'info');
+      } else if (result === 'cancelled') {
+        toast.show('Sharing cancelled. The invoice was not sent.', 'info');
       } else {
         toast.show('Opened share sheet. Choose WhatsApp to send.', 'success');
       }

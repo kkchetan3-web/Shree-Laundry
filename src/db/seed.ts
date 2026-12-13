@@ -72,11 +72,13 @@ function defaultTemplate(img?: {
   // name is already printed, so we only overlay the variable fields.
   const fields: TemplateField[] = img
     ? [
-        { key: 'partyName', x: 0.12, y: 0.22, size: 20, align: 'left' },
-        { key: 'invoiceNumber', x: 0.22, y: 0.17, size: 18, align: 'left' },
-        { key: 'date', x: 0.82, y: 0.17, size: 16, align: 'right' },
-        { key: 'time', x: 0.82, y: 0.205, size: 14, align: 'right' },
-        { key: 'grandTotal', x: 0.82, y: 0.9, size: 26, align: 'right' }
+        // Positions estimated from the text coordinates in the supplied PDF.
+        // Owner → Invoice Template remains available for final visual adjustment.
+        { key: 'invoiceNumber', x: 0.14, y: 0.141, size: 15, align: 'left' },
+        { key: 'date', x: 0.97, y: 0.141, size: 14, align: 'right' },
+        { key: 'partyName', x: 0.12, y: 0.164, size: 15, align: 'left' },
+        { key: 'time', x: 0.97, y: 0.164, size: 12, align: 'right' },
+        { key: 'grandTotal', x: 0.96, y: 0.849, size: 19, align: 'right' }
       ]
     : [
         { key: 'businessName', x: 0.5, y: 0.06, size: 34, align: 'center' },
@@ -94,7 +96,14 @@ function defaultTemplate(img?: {
       width: img.width,
       height: img.height,
       fields,
-      itemsBox: { x: 0.08, y: 0.42, w: 0.84, rowH: 0.035, fontSize: 15 },
+      itemsBox: {
+        x: 0.075,
+        y: 0.202,
+        w: 0.9,
+        rowH: 0.0219,
+        fontSize: 13,
+        useMemoRows: true
+      },
       updatedAt: Date.now()
     };
   }
@@ -166,5 +175,25 @@ async function runSeed(): Promise<void> {
   if (tplCount === 0) {
     const img = await loadCashMemoImage();
     await db.templates.put(defaultTemplate(img));
+  } else {
+    // Correct the initial bundled-template coordinates on existing installs,
+    // but leave any owner-adjusted template untouched.
+    const tpl = await db.templates.get('default');
+    const partyField = tpl?.fields.find((field) => field.key === 'partyName');
+    if (
+      tpl?.name === 'Cash Memo Template' &&
+      tpl.imageData &&
+      tpl.itemsBox?.y === 0.42 &&
+      tpl.itemsBox?.rowH === 0.035 &&
+      partyField?.x === 0.12 &&
+      partyField?.y === 0.22
+    ) {
+      const corrected = defaultTemplate({
+        imageData: tpl.imageData,
+        width: tpl.width,
+        height: tpl.height
+      });
+      await db.templates.put({ ...corrected, updatedAt: Date.now() });
+    }
   }
 }

@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/database';
 import { Button, Field } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
-import { hashPin } from '../../lib/security';
+import { hashPin, verifyPin } from '../../lib/security';
 
 export default function BusinessProfile() {
   const toast = useToast();
@@ -47,13 +47,12 @@ export default function BusinessProfile() {
 
   const changePin = async () => {
     if (!settings) return;
-    const curHash = await hashPin(cur);
-    if (curHash !== settings.pinHash) {
+    if (!(await verifyPin(cur, settings.pinHash))) {
       toast.show('Current PIN is incorrect.', 'error');
       return;
     }
-    if (next.length < 4) {
-      toast.show('New PIN must be at least 4 digits.', 'error');
+    if (!/^\d{4,12}$/.test(next)) {
+      toast.show('New PIN must contain 4 to 12 digits.', 'error');
       return;
     }
     if (next !== next2) {
@@ -113,9 +112,11 @@ export default function BusinessProfile() {
             onChange={(e) => setCur(e.target.value)}
           />
           <Field
-            label="New PIN (min 4 digits)"
+            label="New PIN (4–12 digits)"
             type="password"
             inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={12}
             value={next}
             onChange={(e) => setNext(e.target.value)}
           />
@@ -123,6 +124,8 @@ export default function BusinessProfile() {
             label="Confirm New PIN"
             type="password"
             inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={12}
             value={next2}
             onChange={(e) => setNext2(e.target.value)}
           />

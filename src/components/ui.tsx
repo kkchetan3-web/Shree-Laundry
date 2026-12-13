@@ -4,6 +4,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode
 } from 'react';
+import { parseQuantityInput } from '../lib/quantity';
 
 // ---------------------------------------------------------------------------
 // Button - large, touch-friendly, clearly labelled
@@ -151,7 +152,7 @@ export function Stepper({
   onChange: (v: number) => void;
   min?: number;
 }) {
-  const set = (v: number) => onChange(Math.max(min, Math.floor(v) || 0));
+  const set = (v: number) => onChange(parseQuantityInput(String(v), min));
   return (
     <div className="stepper">
       <button
@@ -167,8 +168,9 @@ export function Stepper({
         type="number"
         inputMode="numeric"
         min={min}
+        step={1}
         value={value}
-        onChange={(e) => set(parseInt(e.target.value, 10))}
+        onChange={(e) => set(parseQuantityInput(e.target.value, min))}
       />
       <button
         type="button"

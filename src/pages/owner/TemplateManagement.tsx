@@ -24,7 +24,14 @@ const DEFAULT_FIELDS: TemplateField[] = [
   { key: 'grandTotal', x: 0.85, y: 0.9, size: 22, align: 'right' }
 ];
 
-const DEFAULT_BOX: ItemsBox = { x: 0.08, y: 0.4, w: 0.84, rowH: 0.035, fontSize: 14 };
+const DEFAULT_BOX: ItemsBox = {
+  x: 0.08,
+  y: 0.4,
+  w: 0.84,
+  rowH: 0.035,
+  fontSize: 14,
+  useMemoRows: false
+};
 
 export default function TemplateManagement() {
   const toast = useToast();
@@ -69,6 +76,11 @@ export default function TemplateManagement() {
   const onUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.show('Choose a JPEG, PNG, or WebP image under 10 MB.', 'error');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const data = reader.result as string;
@@ -79,7 +91,15 @@ export default function TemplateManagement() {
         setHeight(img.naturalHeight);
         toast.show('Template image loaded. Drag the field labels to position them.', 'info');
       };
+      img.onerror = () => {
+        toast.show('That image could not be read. Try a different file.', 'error');
+        e.target.value = '';
+      };
       img.src = data;
+    };
+    reader.onerror = () => {
+      toast.show('That image could not be read. Try a different file.', 'error');
+      e.target.value = '';
     };
     reader.readAsDataURL(file);
   };
@@ -120,7 +140,7 @@ export default function TemplateManagement() {
       <div className="template-controls">
         <label className="btn btn-secondary">
           Upload Cash Memo Image
-          <input type="file" accept="image/*" onChange={onUpload} hidden />
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onUpload} hidden />
         </label>
         <Button variant="ghost" onClick={useDefault}>
           Use Built-in Layout
@@ -140,6 +160,17 @@ export default function TemplateManagement() {
           ) : (
             <div className="template-placeholder">Built-in cash-memo layout</div>
           )}
+          <div
+            className="items-box-marker"
+            style={{
+              left: `${itemsBox.x * 100}%`,
+              top: `${itemsBox.y * 100}%`,
+              width: `${itemsBox.w * 100}%`,
+              height: `${Math.min(100, itemsBox.rowH * 29 * 100)}%`
+            }}
+          >
+            Item rows
+          </div>
           {fields.map((f) => {
             const def = FIELD_DEFS.find((d) => d.key === f.key);
             return (
@@ -193,6 +224,14 @@ export default function TemplateManagement() {
           built-in layout.
         </p>
         <div className="box-grid">
+          <label className="box-field">
+            <span>Use the printed 29-row memo positions</span>
+            <input
+              type="checkbox"
+              checked={itemsBox.useMemoRows ?? false}
+              onChange={(e) => setItemsBox((b) => ({ ...b, useMemoRows: e.target.checked }))}
+            />
+          </label>
           {(['x', 'y', 'w', 'rowH'] as const).map((k) => (
             <label key={k} className="box-field">
               {k} (%)

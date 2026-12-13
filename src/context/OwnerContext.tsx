@@ -5,7 +5,7 @@ import {
   type ReactNode
 } from 'react';
 import { db } from '../db/database';
-import { verifyPin } from '../lib/security';
+import { hashPin, isLegacyPinHash, verifyPin } from '../lib/security';
 
 interface OwnerContextValue {
   unlocked: boolean;
@@ -31,6 +31,10 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
     if (!settings) return false;
     const ok = await verifyPin(pin, settings.pinHash);
     if (ok) {
+      // Upgrade existing fixed-salt hashes without forcing an owner reset.
+      if (isLegacyPinHash(settings.pinHash)) {
+        await db.settings.update('settings', { pinHash: await hashPin(pin), updatedAt: Date.now() });
+      }
       sessionStorage.setItem(SESSION_KEY, '1');
       setUnlocked(true);
     }

@@ -2,7 +2,7 @@
 // opens the system share sheet where the proprietor picks WhatsApp. We never
 // claim the message was "sent" — that stays under the proprietor's control.
 
-export type ShareResult = 'shared' | 'downloaded';
+export type ShareResult = 'shared' | 'downloaded' | 'cancelled';
 
 export async function shareFile(
   blob: Blob,
@@ -21,8 +21,8 @@ export async function shareFile(
       await navigator.share({ files: [file], text });
       return 'shared';
     } catch (err) {
-      // User cancelled the share sheet — not an error we must surface as failure.
-      if ((err as DOMException)?.name === 'AbortError') return 'downloaded';
+      // A cancelled share is not a successful share or a download.
+      if ((err as DOMException)?.name === 'AbortError') return 'cancelled';
       // Fall through to download as a safe fallback.
     }
   }

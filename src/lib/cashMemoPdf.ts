@@ -21,7 +21,9 @@ export const CASH_MEMO_ROW_BASELINES = [
 ] as const;
 export const CASH_MEMO_TOTAL_BASELINE = 714;
 
-const COLUMN_RIGHTS = { rate: 405, quantity: 460, amount: 546 } as const;
+// Right edges of the printed PDF columns, inset just enough to keep glyphs
+// clear of the vertical rules (measured from the bundled PDF template).
+const COLUMN_RIGHTS = { rate: 406.375, quantity: 461.875, amount: 547.375 } as const;
 const DESCRIPTION_X = 95;
 const DESCRIPTION_MAX_WIDTH = 248;
 const FONT_SIZE = 9.5;

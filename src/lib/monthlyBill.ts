@@ -5,6 +5,22 @@ import { formatINRPlain } from './money';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const TEMPLATE_URL = `${import.meta.env.BASE_URL}monthly-bill.pdf`;
+const REFERENCE_PAGE = { width: 841.92, height: 594.96 } as const;
+
+// Cell centers measured from the supplied monthly PDF's vector grid.
+export const MONTHLY_DAY_COLUMN_CENTERS = [
+  199.125, 214.5, 230.25, 246, 261.75, 277.5, 292.875, 308.25, 324, 339.75,
+  355.5, 370.875, 386.25, 402, 417.75, 433.5, 448.875, 464.25, 480, 495.75,
+  511.5, 527.25, 542.625, 558, 573.75, 589.5, 605.25, 620.625, 636, 651.75,
+  667.5
+] as const;
+
+export const MONTHLY_ITEM_ROW_CENTERS = [
+  114.375, 126.375, 138, 149.625, 161.625, 173.25, 184.875, 196.875, 208.5,
+  220.125, 232.125, 243.75, 255.375, 267.375, 279, 290.625, 302.625, 314.25,
+  325.875, 337.875, 349.5, 361.125, 373.125, 384.75, 396.375, 408.375, 420,
+  431.625, 443.625
+] as const;
 
 function istDateParts(time: number) {
   const date = new Date(time + IST_OFFSET_MS);
@@ -96,52 +112,73 @@ export async function monthlyBillPdfBlob(billId: number): Promise<Blob> {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const { width, height } = page.getSize();
-  const xScale = width / 842;
-  const yScale = height / 595;
-  const write = (text: string, x: number, top: number, size = 7, useBold = false, align: 'left' | 'center' | 'right' = 'left') => {
+  const scaleX = width / REFERENCE_PAGE.width;
+  const scaleY = height / REFERENCE_PAGE.height;
+  const drawInCell = (
+    text: string,
+    left: number,
+    right: number,
+    centerY: number,
+    baseSize: number,
+    useBold = false,
+    align: 'left' | 'center' | 'right' = 'center'
+  ) => {
     const face = useBold ? bold : font;
-    const scaledSize = size * xScale;
-    const textWidth = face.widthOfTextAtSize(text, scaledSize);
-    const px = x * xScale - (align === 'center' ? textWidth / 2 : align === 'right' ? textWidth : 0);
-    page.drawText(text, { x: px, y: height - top * yScale - scaledSize * 0.82, size: scaledSize, font: face, color: rgb(0.08, 0.12, 0.19), maxWidth: 800 * xScale });
+    const availableWidth = Math.max(1, (right - left) * scaleX - 2);
+    const initialSize = baseSize * scaleX;
+    const measuredWidth = face.widthOfTextAtSize(text, initialSize);
+    const fontSize = measuredWidth > availableWidth ? initialSize * availableWidth / measuredWidth : initialSize;
+    const textWidth = face.widthOfTextAtSize(text, fontSize);
+    const xLeft = left * scaleX;
+    const xRight = right * scaleX;
+    const x = align === 'left' ? xLeft + 1 : align === 'right' ? xRight - textWidth - 1 : (xLeft + xRight - textWidth) / 2;
+    const centerFromBottom = height - centerY * scaleY;
+    const y = centerFromBottom - face.heightAtSize(fontSize) / 2;
+    page.drawText(text, { x, y, size: fontSize, font: face, color: rgb(0.08, 0.12, 0.19) });
   };
 
   const [year, month] = bill.month.split('-').map(Number);
   const monthLabel = new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  write(party.name, 52, 89, 8);
-  write(monthLabel, 505, 89, 8, true, 'left');
-  write(new Date(bill.createdAt).toLocaleDateString('en-IN'), 750, 89, 8);
+  drawInCell(party.name, 50.25, 282, 90.375, 8, false, 'left');
+  drawInCell(monthLabel, 501.75, 584.25, 88.125, 8, true);
+  drawInCell(new Date(bill.createdAt).toLocaleDateString('en-IN'), 736.5, 807.75, 90.375, 8, false, 'left');
 
-  const rowTop = 110;
-  const rowHeight = 11.32;
-  const dayStartX = 198;
-  const dayWidth = 15.65;
-  const totalX = 696;
-  const rateX = 735;
-  const amountX = 781;
+  const dayColumnEdges = [
+    191.625, 206.625, 222.375, 238.125, 253.875, 269.625, 285.375, 300.375,
+    316.125, 331.875, 347.625, 363.375, 378.375, 394.125, 409.875, 425.625,
+    441.375, 456.375, 472.125, 487.875, 503.625, 519.375, 535.125, 550.125,
+    565.875, 581.625, 597.375, 613.125, 628.125, 643.875, 659.625, 675.375
+  ];
+  const totalCell = { left: 675.75, right: 715.5 };
+  const rateCell = { left: 715.5, right: 756 };
+  const amountCell = { left: 756, right: 807.75 };
   const linesByRow = [...items]
     .sort((a, b) => (a.rowNumber ?? a.sequence) - (b.rowNumber ?? b.sequence))
     .slice(0, 29);
   linesByRow.forEach((line, index) => {
-    const rowNumber = line.rowNumber ?? index + 1;
-    const y = rowTop + (rowNumber - 1) * rowHeight + rowHeight * 0.75;
+    const rowIndex = (line.rowNumber ?? index + 1) - 1;
+    const centerY = MONTHLY_ITEM_ROW_CENTERS[rowIndex];
+    if (centerY == null) return;
     // Blank rows on the source form are available for custom resort items.
-    if (rowNumber >= 24) write(line.description.slice(0, 24), 59, y, 6.7);
-    line.dailyQuantities.forEach((quantity, day) => {
-      if (quantity) write(String(quantity), dayStartX + day * dayWidth + dayWidth / 2, y, 6.3, false, 'center');
+    if (rowIndex >= 23) drawInCell(line.description, 56.25, 191.25, centerY, 6.7, false, 'left');
+    line.dailyQuantities.forEach((quantity, dayIndex) => {
+      if (!quantity) return;
+      drawInCell(String(quantity), dayColumnEdges[dayIndex], dayColumnEdges[dayIndex + 1], centerY, 6.2);
     });
-    if (line.totalQuantity) write(String(line.totalQuantity), totalX, y, 6.5, true, 'center');
-    if (line.rate) write(formatINRPlain(line.rate), rateX, y, 6.1, false, 'center');
-    if (line.amount) write(formatINRPlain(line.amount), amountX, y, 6.1, false, 'center');
+    if (line.totalQuantity) drawInCell(String(line.totalQuantity), totalCell.left, totalCell.right, centerY, 6.4, true);
+    if (line.rate) drawInCell(formatINRPlain(line.rate), rateCell.left, rateCell.right, centerY, 6.1);
+    if (line.amount) drawInCell(formatINRPlain(line.amount), amountCell.left, amountCell.right, centerY, 6.1);
   });
 
-  const totalsTop = 456;
   const totalQty = items.reduce((sum, item) => sum + item.totalQuantity, 0);
-  write(String(totalQty), totalX, totalsTop, 7, true, 'center');
-  write(formatINRPlain(bill.totalAmount), amountX, totalsTop, 7, true, 'center');
+  const totalRowCenterY = 455.25;
+  drawInCell(String(totalQty), totalCell.left, totalCell.right, totalRowCenterY, 7, true);
+  drawInCell(formatINRPlain(bill.totalAmount), amountCell.left, amountCell.right, totalRowCenterY, 7, true);
   // The template already prints "RUPEES" and "ONLY" around its blank line.
-  write(formatINRPlain(bill.totalAmount), 292, 570, 8, true, 'center');
-  if (business?.name && business.name !== 'Shree Laundry') write(business.name, 735, 570, 7, true, 'center');
+  drawInCell(formatINRPlain(bill.totalAmount), 80.25, 511.5, 570.375, 8, true);
+  if (business?.name && business.name !== 'Shree Laundry') {
+    drawInCell(business.name, 667.5, 807.75, 570.375, 7, true);
+  }
 
   const bytes = await pdf.save();
   const buffer = new ArrayBuffer(bytes.byteLength);

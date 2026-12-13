@@ -20,7 +20,7 @@ import { formatINR, parseRupees, parseRupeesStrict, toPaise } from '../src/lib/m
 import { hashPin, isLegacyPinHash, verifyPin } from '../src/lib/security';
 import { normalizeQuantity, parseQuantityInput } from '../src/lib/quantity';
 import { formatIST } from '../src/lib/time';
-import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob } from '../src/lib/monthlyBill';
+import { createMonthlyBill, deleteMonthlyBill, getMonthlyBill, monthlyBillPdfBlob, MONTHLY_DAY_COLUMN_CENTERS, MONTHLY_ITEM_ROW_CENTERS } from '../src/lib/monthlyBill';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 
@@ -201,11 +201,16 @@ describe('core billing and data rules (IndexedDB)', () => {
     const duvet = december?.items.find((line) => line.itemId === itemIds[0]);
     expect(duvet?.dailyQuantities[12]).toBe(3); // Dec 13 invoice is placed in date column 13.
     expect(duvet?.rowNumber).toBe(1);
+    expect(MONTHLY_DAY_COLUMN_CENTERS).toHaveLength(31);
+    expect(MONTHLY_DAY_COLUMN_CENTERS[12]).toBe(386.25);
+    expect(MONTHLY_ITEM_ROW_CENTERS).toHaveLength(29);
+    expect(MONTHLY_ITEM_ROW_CENTERS[0]).toBe(114.375);
+    expect(MONTHLY_ITEM_ROW_CENTERS[28]).toBe(443.625);
 
     const template = await readFile(new URL('../public/monthly-bill.pdf', import.meta.url));
     vi.stubGlobal('fetch', async () => new Response(template, { status: 200 }));
     try {
-      const pdfBlob = await monthlyBillPdfBlob(firstSheet);
+      const pdfBlob = await monthlyBillPdfBlob(decemberSheet);
       const pdf = await PDFDocument.load(await pdfBlob.arrayBuffer());
       expect(pdf.getPages()).toHaveLength(1);
     } finally {

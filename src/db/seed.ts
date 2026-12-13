@@ -5,7 +5,7 @@ import type { InvoiceTemplate, LaundryItem, TemplateField } from './types';
 // The 29 cash-memo rows. Spellings are preserved EXACTLY as supplied by the
 // business owner, including "Shier curtain" (row 17). Rows 24-29 are blank,
 // editable slots.
-const ITEM_DESCRIPTIONS: string[] = [
+export const INITIAL_ITEMS: string[] = [
   'Duvet cover single',
   'Duvet cover double',
   'Bedsheet single',
@@ -140,7 +140,7 @@ async function runSeed(): Promise<void> {
   // 29 master laundry items
   const itemCount = await db.items.count();
   if (itemCount === 0) {
-    const rows: LaundryItem[] = ITEM_DESCRIPTIONS.map((description, i) => ({
+    const rows: LaundryItem[] = INITIAL_ITEMS.map((description, i) => ({
       rowNumber: i + 1,
       description,
       sequence: i + 1,

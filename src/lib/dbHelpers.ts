@@ -30,9 +30,11 @@ export async function getBillingRows(partyId: number): Promise<BillingRow[]> {
 // Add a party and give it default applicability for every active item so the
 // billing screen is immediately usable. The owner can later restrict items.
 export async function addParty(party: Party): Promise<number> {
-  return db.transaction('rw', db.parties, db.partyItems, async () => {
+  return db.transaction('rw', db.parties, db.partyItems, db.items, async () => {
     const id = await db.parties.add({ ...party, createdAt: Date.now() });
-    const activeItems = await db.items.where('active').equals(1).toArray();
+    // IndexedDB keys do not support boolean values; filter the indexed table
+    // contents in memory instead of querying the boolean field as a key.
+    const activeItems = (await db.items.toArray()).filter((item) => item.active);
     await db.partyItems.bulkAdd(
       activeItems.map((it) => ({
         partyId: id,
@@ -71,7 +73,7 @@ export async function createInvoice(params: {
   invoiceTime: number;
   lines: DraftLine[];
 }): Promise<number> {
-  return db.transaction('rw', db.invoices, db.invoiceItems, async () => {
+  return db.transaction('rw', db.invoices, db.invoiceItems, db.items, async () => {
     const existing = await db.invoices
       .where('invoiceNumber')
       .equals(params.invoiceNumber.trim())

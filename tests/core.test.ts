@@ -179,7 +179,7 @@ describe('core billing and data rules (IndexedDB)', () => {
     };
     expect(validateBackupData(backup)).toBe(true);
     const malformed = structuredClone(backup) as any;
-    malformed.templates[0].fields[0].x = 3;
+    malformed.templates[0].width = 0;
     expect(validateBackupData(malformed)).toBe(false);
     await expect(restoreBackup(malformed)).rejects.toBeTruthy();
     expect(await db.parties.count()).toBe(counts.parties);

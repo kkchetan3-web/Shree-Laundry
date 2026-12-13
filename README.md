@@ -18,8 +18,8 @@ through WhatsApp**.
 | Build tool | **Vite** | Fast dev server & small production bundle |
 | Storage | **IndexedDB** (via **Dexie**) | Persistent local database — survives restarts, not temporary storage |
 | Money math | **Integer paise** (1 ₹ = 100 paise) | No floating-point rounding errors |
-| PDF | **jsPDF** | Print-quality PDF from the invoice canvas |
-| Image | **HTML Canvas** | High-resolution PNG, matches the cash-memo template |
+| PDF | **pdf-lib + supplied cash-memo PDF** | Keeps the original PDF artwork and fills its printed fields |
+| Preview / Image | **PDF.js + HTML Canvas** | Renders that same PDF and row-aligned invoice data for preview or PNG sharing |
 | Sharing | **Web Share API + Capacitor Share** | Browser share sheet; Android APK uses native Android sharing |
 | Offline / Install | **PWA + Capacitor Android** | PWA installs from a browser; APK bundles the app for offline launch |
 | Android packaging | **Capacitor 8** | Packages the existing React/Vite app in an Android WebView; no rewrite or hosted backend |
@@ -49,11 +49,12 @@ browser/WebView's local IndexedDB. Cloud sync is intentionally **off** by defaul
 - **Historical snapshots** — each invoice stores the item description & rate *as they were at
   confirmation time*, so later edits never change past invoices.
 - **Invoice history** per party.
-- **PDF + Image generation** from a reusable template (built-in cash-memo layout, or your
-  uploaded cash-memo photo with drag-to-position fields).
+- **PDF + Image generation** using the supplied one-page cash-memo PDF. Invoice number, date,
+  recipient, each row's rate/quantity/amount, and grand total are placed in the PDF's printed
+  fields and 29 fixed item rows.
 - **WhatsApp sharing** via the native share sheet.
-- **Owner section** (PIN protected): business profile, party/item/rate management, template
-  editor, and **backup / restore / CSV export**.
+- **Owner section** (PIN protected): business profile, party/item/rate management, cash-memo PDF
+  information, and **backup / restore / CSV export**.
 
 ---
 
@@ -72,8 +73,10 @@ src/
     money.ts               Paise <-> rupees, Indian currency formatting
     time.ts                IST date/time formatting
     dbHelpers.ts           Billing rows, atomic invoice creation, backup/restore
-    invoiceRender.ts       Canvas invoice renderer (default + uploaded template)
-    pdf.ts / image.ts      PDF & PNG generation
+    cashMemoPdf.ts         Fill the supplied PDF and render its aligned preview
+    invoiceRender.ts       Preview adapter for the same PDF-backed cash memo
+    pdf.ts / image.ts      PDF & PNG export adapters
+public/cashmemo.pdf        Supplied one-page cash-memo template
     share.ts               Capacitor Android sharing + browser Web Share/download fallback
 capacitor.config.ts        Capacitor app ID, name and dist/ web asset folder
 android/                   Capacitor-generated Android Studio project
@@ -173,8 +176,8 @@ All monetary values are stored as **integer paise**.
 1. Open **Owner** (top-right of home). Default PIN is **1234**.
 2. Change the PIN in **Business Profile → Change Owner PIN**.
 3. Add your resorts/clients, configure items & rates.
-4. (Optional) Upload your physical cash-memo image in **Invoice Template** and drag the field
-   labels to position them, then **Save Template**.
+4. No template setup is needed. Invoice output uses the supplied PDF with fixed row and column
+   positions.
 
 ---
 
@@ -196,8 +199,8 @@ Keep backups on a separate device/storage.
   downloads the file.
 - Cloud synchronisation is intentionally disabled; use backup/restore to move data between
   devices.
-- Cash-memo field positions are estimates from the uploaded PDF and may need owner adjustment
-  against the printed memo.
+- Invoice output uses the supplied PDF's fixed layout; the owner should still compare the first
+  printed invoice against the physical memo before issuing it.
 
 ---
 

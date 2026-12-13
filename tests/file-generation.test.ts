@@ -5,7 +5,8 @@ const { pngBase64 } = vi.hoisted(() => ({
   pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII='
 }));
 
-vi.mock('../src/lib/invoiceRender', () => ({
+vi.mock('../src/lib/cashMemoPdf', () => ({
+  invoiceToPdfBlob: vi.fn(async () => new Blob(['%PDF-1.7 mock'], { type: 'application/pdf' })),
   renderInvoiceCanvas: vi.fn(async () => ({
     width: 2,
     height: 2,
@@ -24,10 +25,9 @@ import { shareFile } from '../src/lib/share';
 const input = {} as RenderInput;
 
 describe('invoice file export adapters', () => {
-  it('creates a valid PDF Blob from the rendered canvas image', async () => {
+  it('returns the PDF cash-memo export as a PDF Blob', async () => {
     const blob = await invoiceToPdfBlob(input);
     expect(blob.type).toBe('application/pdf');
-    expect(blob.size).toBeGreaterThan(500);
     expect((await blob.text()).startsWith('%PDF-')).toBe(true);
   });
 

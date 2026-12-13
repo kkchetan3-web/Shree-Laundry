@@ -6,8 +6,8 @@ import { Spinner } from './components/ui';
 import AndroidBackHandler from './components/AndroidBackHandler';
 import Home from './pages/Home';
 
-// Keep the initial billing/home experience small. Invoice generation (jsPDF)
-// and owner-only management screens are loaded only when those routes open.
+// Keep the initial billing/home experience small. PDF rendering and owner-only
+// management screens are loaded only when those routes open.
 const PartyDetail = lazy(() => import('./pages/PartyDetail'));
 const InvoiceConfirm = lazy(() => import('./pages/InvoiceConfirm'));
 const InvoiceView = lazy(() => import('./pages/InvoiceView'));

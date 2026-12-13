@@ -25,17 +25,12 @@ export default function InvoiceView() {
     () => (invoice ? db.parties.get(invoice.partyId) : undefined),
     [invoice]
   );
-  const business = useLiveQuery(() => db.business.get('business'), []);
-  const template = useLiveQuery(() => db.templates.get('default'), []);
-
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const input: RenderInput | null =
-    invoice && rawLines && party && business && template
+    invoice && rawLines && party
       ? {
-          template,
-          business,
           party,
           invoice,
           lines: [...rawLines].sort((a, b) => a.sequence - b.sequence)

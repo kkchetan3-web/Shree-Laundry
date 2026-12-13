@@ -10,7 +10,11 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'cashmemo.pdf'],
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,webmanifest,pdf,mjs}'],
+        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024
+      },
       manifest: {
         name: 'Shree Laundry',
         short_name: 'Shree Laundry',

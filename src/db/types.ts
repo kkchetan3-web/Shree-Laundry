@@ -86,7 +86,7 @@ export interface TemplateField {
   align: 'left' | 'center' | 'right';
 }
 
-// Optional box describing where the item table is drawn on an uploaded image.
+// Legacy image-template settings retained only for old backup compatibility.
 export interface ItemsBox {
   x: number; // fraction
   y: number; // fraction (top of first row)
@@ -99,7 +99,7 @@ export interface ItemsBox {
 export interface InvoiceTemplate {
   id: string; // 'default'
   name: string;
-  imageData?: string; // data URL of uploaded cash-memo image
+  imageData?: string; // legacy field; invoice output now uses the bundled PDF
   width: number;
   height: number;
   fields: TemplateField[];
